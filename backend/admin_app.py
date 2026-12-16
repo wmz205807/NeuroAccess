@@ -5,12 +5,14 @@ NeuroAccess 管理后台 — 轻量 FastAPI 应用
 """
 
 import os, sys, json
+import re
 from datetime import datetime, timedelta
 from typing import Optional, Dict
 
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from jose import jwt, JWTError
 from dotenv import load_dotenv
 import sqlite3
@@ -91,6 +93,12 @@ if not ADMIN_JWT_SECRET:
     ADMIN_JWT_SECRET = secrets.token_urlsafe(48)
 
 app = FastAPI(title="NeuroAccess Admin Panel")
+
+# 2026-11-21：Chart.js 改为本地托管。原来走 jsdelivr CDN，国内访问被重置，
+# 后台图表整块加载不出来。文件：backend/admin_static/chart.umd.min.js
+_STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_static")
+if os.path.isdir(_STATIC_DIR):
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="admin-static")
 
 # 同源部署（admin.neuroaccess.cloud → 127.0.0.1:8002），CORS 只需放行自家域名。
 # 原来的 allow_origins=["*"] + allow_credentials=True 是无效组合：浏览器会直接拒绝，
@@ -255,6 +263,7 @@ TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "")
 
 def verify_turnstile(token):
     """验证 Cloudflare Turnstile 令牌。无令牌直接失败；未配置密钥时放行（开发环境）。"""
+
     if not TURNSTILE_SECRET_KEY:
         return True
     if not token:
@@ -391,6 +400,197 @@ def admin_dashboard(_=Depends(require_admin)):
     finally:
         conn.close()
 
+
+
+# ── 2026-11-22：访问日志统计（模仿 bci-world 的统计报表）────────────
+_LOG_RE = re.compile(r'^(\S+) \S+ \S+ \[[^\]]+\] "([A-Z]+) ([^ ]+) [^"]*" (\d{3}) ')
+_ASSET_RE = re.compile(r'\.(js|css|png|jpg|jpeg|svg|ico|woff2?|map|txt|xml)$', re.I)
+_AI_CRAWLER_RE = re.compile(r'gptbot|chatgpt-user|oai-searchbot|claudebot|claude-web|anthropic-ai|perplexitybot|google-extended|ccbot|bytespider|amazonbot|applebot-extended|meta-externalagent|cohere-ai|youbot|diffbot|imagesiftbot|timpibot|omgilibot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|dataforseobot|bingbot|yandex|baiduspider|sogou|360spider|yisouspider', re.I)
+# 2026-11-22：本机 QA 自动化（浏览器 UA 与真人一致，只能按 IP 排除）
+
+# 2026-11-22：real_ip 生效前日志里的 remote_addr 全是 Cloudflare 节点，
+# 这类记录无法归因到真人 → 一律不计入（宁可少，不可假）。
+_CF_PREFIXES = ("104.16.", "104.17.", "104.18.", "104.19.", "104.20.", "104.21.", "104.22.", "104.23.",
+                "104.24.", "104.25.", "104.26.", "104.27.", "162.158.", "172.64.", "172.65.", "172.66.",
+                "172.67.", "172.68.", "172.69.", "172.70.", "172.71.", "173.245.", "108.162.", "131.0.72.",
+                "141.101.", "188.114.", "190.93.", "197.234.", "198.41.")
+
+_SKIP_IP_PREFIXES = tuple(x.strip() for x in os.environ.get('STATS_SKIP_IPS', '2409:8a1e:35c2:9a40:').split(',') if x.strip())
+
+_BOT_RE = re.compile(r'bot|spider|crawl|slurp|python-requests|python-urllib|curl|wget|headless|playwright|phantom|selenium|axios|node-fetch|go-http-client|scrapy|httpclient|okhttp|java/|libwww|perl|ruby', re.I)
+
+
+_LOG_PARSE_CACHE = {"ts": 0, "data": None, "sig": None}
+_LOG_PARSE_TTL = 300
+
+
+def _log_signature():
+    """access.log 的 (mtime, size)：文件没变就直接复用缓存（增量友好）。"""
+    try:
+        st = os.stat("/var/log/nginx/access.log")
+        return (int(st.st_mtime), st.st_size)
+    except Exception:
+        return None
+
+
+def _parse_access_logs(days: int = 0, force: bool = False):
+    """返回 {daily:[{date,pv,uv}], pages:[{path,n}], todayPV, todayUV, weekPV, weekUV}"""
+    import time as _time
+    _now = _time.time()
+    _sig = _log_signature()
+    if not force and _LOG_PARSE_CACHE["data"]:
+        fresh = _now - _LOG_PARSE_CACHE["ts"] < _LOG_PARSE_TTL
+        # 文件未变化时，即使超过 TTL 也是同一批数据，直接复用
+        unchanged = _sig is not None and _sig == _LOG_PARSE_CACHE["sig"]
+        if fresh or unchanged:
+            return _LOG_PARSE_CACHE["data"]
+    import glob
+    from collections import defaultdict
+    from datetime import datetime, timedelta
+
+    # days=0 表示全部历史（日志由 logrotate 保留，见 /etc/logrotate.d/nginx）
+    cutoff = None
+    if days and days > 0:
+        cutoff = (datetime.now() - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    pv_day = defaultdict(int)
+    uv_day = defaultdict(set)
+    page_cnt = defaultdict(int)
+
+    for fp in sorted(glob.glob("/var/log/nginx/access.log*")):
+        try:
+            # 2026-11-22：历史日志是 .gz，必须解压读，否则只有最近 2 天有数据
+            if fp.endswith(".gz"):
+                import gzip
+                f = gzip.open(fp, "rt", encoding="utf-8", errors="ignore")
+            else:
+                f = open(fp, "r", encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        for line in f:
+            m = _LOG_RE.match(line)
+            if not m:
+                continue
+            ip, method, path, status = m.group(1), m.group(2), m.group(3), m.group(4)
+            if method != "GET" or not status.startswith("2"):
+                continue
+            # 2026-11-22：只统计真人浏览，剔除爬虫 / 脚本 / 无头浏览器（含 QA 自动化）
+            ua_m = re.search(r'"([^"]*)"\s*$', line)
+            ua = ua_m.group(1) if ua_m else ""
+            if not ua or _BOT_RE.search(ua) or _AI_CRAWLER_RE.search(ua):
+                continue
+            if ip.startswith("127.") or ip.startswith("::1"):
+                continue
+            if _SKIP_IP_PREFIXES and ip.startswith(_SKIP_IP_PREFIXES):
+                continue
+            if ip.startswith(_CF_PREFIXES):
+                continue
+            if _ASSET_RE.search(path) or path.startswith("/_next") or path.startswith("/api/"):
+                continue
+            tm = re.search(r'\[(\d{2}/\w{3}/\d{4}):', line)
+            if not tm:
+                continue
+            try:
+                dt = datetime.strptime(tm.group(1), "%d/%b/%Y")
+            except Exception:
+                continue
+            if cutoff and dt < cutoff:
+                continue
+            key = dt.strftime("%Y-%m-%d")
+            pv_day[key] += 1
+            uv_day[key].add(ip)
+            page_cnt[path.split("?")[0]] += 1
+        f.close()
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    daily = []
+    for d in sorted(pv_day.keys()):
+        daily.append({"date": d, "pv": pv_day.get(d, 0), "uv": len(uv_day.get(d, set()))})
+
+    _result = {
+        "daily": daily,
+        "pages": [{"path": k, "n": v} for k, v in sorted(page_cnt.items(), key=lambda x: -x[1])[:10]],
+        "todayPV": pv_day.get(today, 0),
+        "todayUV": len(uv_day.get(today, set())),
+        # 全部历史累计（不是近 7 天）
+        "weekPV": sum(x["pv"] for x in daily),
+        "weekUV": len(set().union(*[uv_day.get(x["date"], set()) for x in daily])) if daily else 0,
+        "days": len(daily),
+        "firstDate": daily[0]["date"] if daily else "",
+        "lastDate": daily[-1]["date"] if daily else "",
+    }
+    _LOG_PARSE_CACHE["ts"] = _now
+    _LOG_PARSE_CACHE["data"] = _result
+    _LOG_PARSE_CACHE["sig"] = _sig
+    return _result
+
+# ── 2026-11-22：统计报表（用户要求新增）────────────────────────────
+@app.get("/api/admin/stats")
+def admin_stats(force: int = 0, _=Depends(require_admin)):
+    """聚合统计：总量、近 14 天趋势、语言/模式/质量分布、活跃用户。"""
+    from datetime import date, timedelta
+    conn = get_db()
+    try:
+        def one(sql, args=()):
+            row = conn.execute(sql, args).fetchone()
+            return (row[0] if row and row[0] is not None else 0)
+
+        totals = {
+            "users": one("SELECT COUNT(*) FROM users"),
+            "reports": one("SELECT COUNT(*) FROM reports"),
+            "feedback": one("SELECT COUNT(*) FROM feedback"),
+            "surveys": one("SELECT COUNT(*) FROM survey_submissions"),
+            "avg_quality": round(float(one("SELECT AVG(quality) FROM reports")), 1),
+        }
+
+        # 近 14 天：按天补齐（没有数据的天补 0），方便前端直接画折线
+        days = [(date.today() - timedelta(days=i)).isoformat() for i in range(13, -1, -1)]
+        def daily(table):
+            rows = conn.execute(
+                f"SELECT date(created_at) d, COUNT(*) n FROM {table} "
+                "WHERE date(created_at) >= date('now','-13 days') GROUP BY d"
+            ).fetchall()
+            m = {r[0]: r[1] for r in rows}
+            return [{"date": d, "n": m.get(d, 0)} for d in days]
+
+        langs = [{"k": r[0] or "未知", "n": r[1]} for r in conn.execute(
+            "SELECT language, COUNT(*) FROM reports GROUP BY language ORDER BY 2 DESC")]
+        modes = [{"k": r[0] or "未标记", "n": r[1]} for r in conn.execute(
+            "SELECT mode, COUNT(*) FROM reports GROUP BY mode ORDER BY 2 DESC")]
+        quality = [{"k": r[0], "n": r[1]} for r in conn.execute(
+            """SELECT CASE
+                 WHEN quality >= 80 THEN '80–100 优秀'
+                 WHEN quality >= 60 THEN '60–79 良好'
+                 WHEN quality >= 40 THEN '40–59 一般'
+                 WHEN quality >= 20 THEN '20–39 较差'
+                 ELSE '0–19 很差' END AS bucket, COUNT(*)
+               FROM reports GROUP BY bucket ORDER BY bucket DESC""")]
+        top_users = [{"username": r[0], "n": r[1]} for r in conn.execute(
+            """SELECT u.username, COUNT(r.id) FROM users u
+               JOIN reports r ON r.user_id = u.id
+               GROUP BY u.id ORDER BY 2 DESC LIMIT 5""")]
+
+        try:
+            visits = _parse_access_logs(0, bool(force))
+        except Exception as _e:
+            visits = {"daily": [], "pages": [], "todayPV": 0, "todayUV": 0, "weekPV": 0, "weekUV": 0, "days": 0}
+
+        return {
+            "success": True,
+            "visits": visits,
+            "totals": totals,
+            "usersDaily": daily("users"),
+            "reportsDaily": daily("reports"),
+            "langs": langs,
+            "modes": modes,
+            "quality": quality,
+            "topUsers": top_users,
+        }
+    finally:
+        conn.close()
+
+
+    return HTMLResponse(io.open(path, encoding="utf-8").read() if False else open(path, encoding="utf-8").read())
 
 @app.get("/api/admin/users")
 def admin_users(

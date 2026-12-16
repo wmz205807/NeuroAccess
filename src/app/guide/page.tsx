@@ -1,5 +1,6 @@
 "use client";
 
+import BrainMap from "@/components/BrainMap";
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { useLang } from "@/lib/language-context";
@@ -11,6 +12,138 @@ import { BookOpen, Search } from "lucide-react";
 // ── 知识卡片数据（key 由 t() 翻译）────────────────────
 function getCards(t: (key: string) => string): KnowledgeCardData[] {
   return [
+    {
+      id: "what_is_eeg", category: "basics", icon: "🧠", iconColor: "#2563eb",
+      title: t("guideEegTitle"),
+      frequency: t("guideEegFrequency"),
+      description: t("guideEegDesc"),
+      details: {
+        what: t("guideEegWhat"),
+        why: t("guideEegWhy"),
+        ranges: t("guideEegRanges"),
+        cannotTell: t("guideEegCannotTell"),
+      }
+    },
+    {
+      id: "prefrontal_lobe", category: "brainRegions", icon: "F", iconColor: "#ef4444",
+      title: t("guideFrontalTitle"),
+      description: t("guideFrontalDesc"),
+      functions: t("guideFrontalFunctions"),
+      details: {
+        what: t("guideFrontalWhat"),
+        why: t("guideFrontalWhy"),
+        ranges: t("guideFrontalRanges"),
+        cannotTell: t("guideFrontalCannotTell"),
+      }
+    },
+    {
+      id: "parietal_lobe", category: "brainRegions", icon: "P", iconColor: "#22c55e",
+      title: t("guideParietalTitle"),
+      description: t("guideParietalDesc"),
+      functions: t("guideParietalFunctions"),
+      details: {
+        what: t("guideParietalWhat"),
+        why: t("guideParietalWhy"),
+        ranges: t("guideParietalRanges"),
+        cannotTell: t("guideParietalCannotTell"),
+      }
+    },
+    {
+      id: "occipital_lobe", category: "brainRegions", icon: "O", iconColor: "#8b5cf6",
+      title: t("guideOccipitalTitle"),
+      description: t("guideOccipitalDesc"),
+      functions: t("guideOccipitalFunctions"),
+      details: {
+        what: t("guideOccipitalWhat"),
+        why: t("guideOccipitalWhy"),
+        ranges: t("guideOccipitalRanges"),
+        cannotTell: t("guideOccipitalCannotTell"),
+      }
+    },
+    {
+      id: "temporal_lobe", category: "brainRegions", icon: "T", iconColor: "#f59e0b",
+      title: t("guideTemporalTitle"),
+      description: t("guideTemporalDesc"),
+      functions: t("guideTemporalFunctions"),
+      details: {
+        what: t("guideTemporalWhat"),
+        why: t("guideTemporalWhy"),
+        ranges: t("guideTemporalRanges"),
+        cannotTell: t("guideTemporalCannotTell"),
+      }
+    },
+    {
+      id: "anterior_cingulate", category: "brainRegions", icon: "AC", iconColor: "#ec4899",
+      title: t("guideCingulateTitle"),
+      description: t("guideCingulateDesc"),
+      functions: t("guideCingulateFunctions"),
+      details: {
+        what: t("guideCingulateWhat"),
+        why: t("guideCingulateWhy"),
+        ranges: t("guideCingulateRanges"),
+        cannotTell: t("guideCingulateCannotTell"),
+      }
+    },
+    {
+      id: "amygdala", category: "brainRegions", icon: "AM", iconColor: "#f43f5e",
+      title: t("guideAmygdalaTitle"),
+      description: t("guideAmygdalaDesc"),
+      functions: t("guideAmygdalaFunctions"),
+      details: {
+        what: t("guideAmygdalaWhat"),
+        why: t("guideAmygdalaWhy"),
+        ranges: t("guideAmygdalaRanges"),
+        cannotTell: t("guideAmygdalaCannotTell"),
+      }
+    },
+    {
+      id: "hippocampus", category: "brainRegions", icon: "HC", iconColor: "#14b8a6",
+      title: t("guideHippocampusTitle"),
+      description: t("guideHippocampusDesc"),
+      functions: t("guideHippocampusFunctions"),
+      details: {
+        what: t("guideHippocampusWhat"),
+        why: t("guideHippocampusWhy"),
+        ranges: t("guideHippocampusRanges"),
+        cannotTell: t("guideHippocampusCannotTell"),
+      }
+    },
+    {
+      id: "hypothalamus", category: "brainRegions", icon: "HY", iconColor: "#a855f7",
+      title: t("guideHypothalamusTitle"),
+      description: t("guideHypothalamusDesc"),
+      functions: t("guideHypothalamusFunctions"),
+      details: {
+        what: t("guideHypothalamusWhat"),
+        why: t("guideHypothalamusWhy"),
+        ranges: t("guideHypothalamusRanges"),
+        cannotTell: t("guideHypothalamusCannotTell"),
+      }
+    },
+    {
+      id: "brainstem", category: "brainRegions", icon: "BS", iconColor: "#64748b",
+      title: t("guideBrainstemTitle"),
+      description: t("guideBrainstemDesc"),
+      functions: t("guideBrainstemFunctions"),
+      details: {
+        what: t("guideBrainstemWhat"),
+        why: t("guideBrainstemWhy"),
+        ranges: t("guideBrainstemRanges"),
+        cannotTell: t("guideBrainstemCannotTell"),
+      }
+    },
+    {
+      id: "cerebellum", category: "brainRegions", icon: "CB", iconColor: "#0ea5e9",
+      title: t("guideCerebellumTitle"),
+      description: t("guideCerebellumDesc"),
+      functions: t("guideCerebellumFunctions"),
+      details: {
+        what: t("guideCerebellumWhat"),
+        why: t("guideCerebellumWhy"),
+        ranges: t("guideCerebellumRanges"),
+        cannotTell: t("guideCerebellumCannotTell"),
+      }
+    },
     {
       id: "alpha", category: "brainwaves", icon: "α", iconColor: "#3b82f6",
       title: t("guideAlphaTitle"),
@@ -246,14 +379,19 @@ export default function GuidePage() {
 
   const categories = [
     { key: "all", label: t("all") },
+    { key: "basics", label: t("guideCatBasics") },
     { key: "brainwaves", label: t("guideCatBrainwaves") },
+    { key: "brainRegions", label: t("guideCatBrainRegions") },
     { key: "special", label: t("guideCatSpecial") },
     { key: "technical", label: t("guideCatTechnical") },
     { key: "artifacts", label: t("guideCatArtifacts") },
   ];
 
   const filtered = useMemo(() => {
-    return cards.filter((card) => {
+    // 2026-11-21（用户要求）：分类顺序为 基础 → 脑电波 → 大脑分区，
+    // 「全部」列表按同一优先级排序，避免筛选条与列表顺序不一致。
+    const ORDER: Record<string, number> = { basics: 0, brainwaves: 1, brainRegions: 2, artifacts: 3, technical: 4, special: 5 };
+    const list = cards.filter((card) => {
       const matchCategory = category === "all" || card.category === category;
       const q = search.toLowerCase();
       // 2026-11-10：搜索范围从「标题/描述/频率/id」扩展到卡片详情正文
@@ -268,6 +406,7 @@ export default function GuidePage() {
       const matchSearch = !q || haystack.includes(q);
       return matchCategory && matchSearch;
     });
+    return list.sort((a, b) => (ORDER[a.category] ?? 9) - (ORDER[b.category] ?? 9));
   }, [cards, category, search]);
 
   return (
@@ -297,12 +436,12 @@ export default function GuidePage() {
             className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] py-2.5 pl-10 pr-4 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-secondary)]/50 focus:border-[var(--color-primary)]/30 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/10"
           />
         </div>
-        <div className="flex gap-1.5">
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [scrollbar-width:none]">
           {categories.map((cat) => (
             <button
               key={cat.key}
               onClick={() => setCategory(cat.key)}
-              className={`rounded-xl px-4 py-2.5 text-xs font-medium transition-all ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-medium transition-all ${
                 category === cat.key
                   ? "bg-blue-600 text-white dark:bg-blue-500 shadow-sm dark:bg-blue-600 dark:text-white"
                   : "border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)]"
@@ -315,6 +454,20 @@ export default function GuidePage() {
       </div>
 
       {/* 卡片列表 */}
+      {category === "brainRegions" && (
+        <BrainMap
+          onSelect={(id) => {
+            const el = document.getElementById(`card-${id}`);
+            if (!el) return;
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            const btn = el.querySelector<HTMLElement>('[aria-expanded]') || el.querySelector<HTMLElement>('[role="button"]') || el.querySelector<HTMLElement>('button');
+            if (btn && btn.getAttribute("aria-expanded") !== "true") {
+              window.setTimeout(() => btn.click(), 280);
+            }
+          }}
+        />
+      )}
+
       <div className="space-y-4">
         {filtered.length === 0 ? (
           <div className="py-16 text-center text-sm text-[var(--color-text-secondary)]">{t("guideEmptyState")}</div>
@@ -322,6 +475,7 @@ export default function GuidePage() {
           filtered.map((card, i) => (
             <motion.div
               key={card.id}
+              id={`card-${card.id}`}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: Math.min(i * 0.035, 0.25), duration: 0.35, ease: [0.22, 0.8, 0.22, 1] }}

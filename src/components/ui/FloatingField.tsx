@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * 浮动标签输入框（2026-11-05 用户要求：表单一律用浮动标签，不用占位符）。
@@ -41,8 +42,31 @@ export default function FloatingField({
   /** default: 卡片外的输入框（surface 底）；subtle: 卡片内的输入框（bg 底） */
   tone?: "default" | "subtle";
 }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // 自动填充（iOS 钥匙串 / 浏览器密码管理器）不会触发 onChange，
+  // 这里在挂载后和聚焦/动画事件里检查真实 DOM 值，必要时让标签浮起。
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const el = wrap.querySelector("input, textarea") as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!el) return;
+    const sync = () => wrap.classList.toggle("ff--filled", !!el.value);
+    sync();
+    const t = setTimeout(sync, 300);
+    el.addEventListener("input", sync);
+    el.addEventListener("change", sync);
+    el.addEventListener("animationstart", sync);
+    return () => {
+      clearTimeout(t);
+      el.removeEventListener("input", sync);
+      el.removeEventListener("change", sync);
+      el.removeEventListener("animationstart", sync);
+    };
+  }, []);
+
   return (
-    <div className={`ff ${right ? "ff--right" : ""} ${tone === "subtle" ? "ff--subtle" : ""} ${className}`.trim()}>
+    <div ref={wrapRef} className={`ff ${right ? "ff--right" : ""} ${tone === "subtle" ? "ff--subtle" : ""} ${className}`.trim()}>
       <input
         id={id}
         name={name || id}

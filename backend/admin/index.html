@@ -4,162 +4,403 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NeuroAccess Admin</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-mark-32.png?v=2">
+<link rel="icon" type="image/png" sizes="16x16" href="/icon-mark-16.png?v=2">
+<link rel="shortcut icon" href="/icon-mark-32.png?v=2">
+<script src="/admin/static/chart.umd.min.js"
         onerror="console.warn('Chart.js CDN failed to load'); window.CHART_FAILED=true"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f1117;color:#e1e4eb;min-height:100vh}
 /* ── Login ── */
-#login-page{display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(135deg,#0f1117 0%,#1a1d2e 100%);padding:20px}
-.login-card{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:16px;padding:40px;width:100%;max-width:400px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#login-page{display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(135deg,#0f1117 0%,#0B111C 100%);padding:20px}
+.login-card{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:16px;padding:40px;width:100%;max-width:400px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .login-card h1{font-size:24px;margin-bottom:8px;display:flex;align-items:center;gap:10px}
-.login-card h1 span{background:#6366f1;width:8px;height:8px;border-radius:50%;display:inline-block;animation:pulse 2s infinite}
+.login-card h1 span{background:#4D8DFF;width:8px;height:8px;border-radius:50%;display:inline-block;animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.login-card p{color:#8892b0;font-size:14px;margin-bottom:24px}
+.login-card p{color:#8C9AB3;font-size:14px;margin-bottom:24px}
 .form-group{margin-bottom:16px}
-.form-group label{display:block;font-size:13px;color:#8892b0;margin-bottom:6px;font-weight:500}
-.form-group input{width:100%;padding:10px 14px;border:1px solid #2a2d3e;border-radius:8px;background:#0f1117;color:#e1e4eb;font-size:14px;outline:none;transition:border .2s}
-.form-group input:focus{border-color:#6366f1}
+.form-group label{display:block;font-size:13px;color:#8C9AB3;margin-bottom:6px;font-weight:500}
+.form-group input{width:100%;padding:10px 14px;border:1px solid rgba(77,141,255,0.16);border-radius:8px;background:#0f1117;color:#e1e4eb;font-size:14px;outline:none;transition:border .2s}
+.form-group input:focus{border-color:#4D8DFF}
 .btn{width:100%;padding:11px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;transition:all .2s}
-.btn-primary{background:#6366f1;color:#fff}
+.btn-primary{background:#4D8DFF;color:#fff}
 .btn-primary:hover{background:#5558e6}
 .btn-primary:disabled{opacity:.5;cursor:not-allowed}
-.error-msg{color:#f87171;font-size:13px;margin-top:12px;display:none}
+.error-msg{color:#F87171;font-size:13px;margin-top:12px;display:none}
 /* ── Captcha ── */
-.captcha-box{display:flex;align-items:center;gap:10px;background:#0f1117;border:1px solid #2a2d3e;border-radius:8px;padding:10px 14px;margin-bottom:8px}
+.captcha-box{display:flex;align-items:center;gap:10px;background:#0f1117;border:1px solid rgba(77,141,255,0.16);border-radius:8px;padding:10px 14px;margin-bottom:8px}
 .captcha-q{font-size:18px;font-weight:700;color:#e1e4eb;letter-spacing:1px;flex:1;text-align:center}
-.captcha-refresh{background:#222538;border:1px solid #2a2d3e;color:#8892b0;border-radius:6px;width:30px;height:30px;cursor:pointer;font-size:15px;flex-shrink:0;transition:all .2s}
-.captcha-refresh:hover{color:#e1e4eb;border-color:#6366f1}
+.captcha-refresh{background:rgba(77,141,255,0.10);border:1px solid rgba(77,141,255,0.16);color:#8C9AB3;border-radius:6px;width:30px;height:30px;cursor:pointer;font-size:15px;flex-shrink:0;transition:all .2s}
+.captcha-refresh:hover{color:#e1e4eb;border-color:#4D8DFF}
 .captcha-status{font-size:12px;margin-top:6px;min-height:14px}
-.captcha-status.ok{color:#34d399}
-.captcha-status.err{color:#f87171}
+.captcha-status.ok{color:#45D8E8}
+.captcha-status.err{color:#F87171}
 /* ── Layout ── */
 #app{display:none;height:100vh}
-.sidebar{width:220px;background:#1a1d2e;border-right:1px solid #2a2d3e;display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto}
-.sidebar-header{padding:20px;border-bottom:1px solid #2a2d3e}
+.sidebar{width:220px;background:#0B111C;border-right:1px solid rgba(77,141,255,0.16);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto}
+.sidebar-header{padding:20px;border-bottom:1px solid rgba(77,141,255,0.16)}
 .sidebar-header h2{font-size:16px;display:flex;align-items:center;gap:8px}
-.sidebar-header .badge{font-size:10px;background:#6366f1;color:#fff;padding:2px 6px;border-radius:4px;margin-left:4px}
-.sidebar-header p{font-size:11px;color:#8892b0;margin-top:4px}
-.nav-item{display:flex;align-items:center;gap:10px;padding:12px 20px;cursor:pointer;color:#8892b0;font-size:14px;transition:all .15s;border-left:3px solid transparent}
-.nav-item:hover{background:#222538;color:#e1e4eb}
-.nav-item.active{background:#222538;color:#6366f1;border-left-color:#6366f1;font-weight:500}
+.sidebar-header .badge{font-size:10px;background:#4D8DFF;color:#fff;padding:2px 6px;border-radius:4px;margin-left:4px}
+.sidebar-header p{font-size:11px;color:#8C9AB3;margin-top:4px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:12px 20px;cursor:pointer;color:#8C9AB3;font-size:14px;transition:all .15s;border-left:3px solid transparent}
+.nav-item:hover{background:rgba(77,141,255,0.10);color:#e1e4eb}
+.nav-item.active{background:rgba(77,141,255,0.10);color:#4D8DFF;border-left-color:#4D8DFF;font-weight:500}
 .nav-icon{width:18px;text-align:center;font-size:16px}
-.sidebar-footer{margin-top:auto;padding:16px 20px;border-top:1px solid #2a2d3e;font-size:13px;color:#8892b0}
-.sidebar-footer .logout-btn{cursor:pointer;color:#f87171;margin-top:4px;display:inline-block;font-size:13px}
+.sidebar-footer{margin-top:auto;padding:16px 20px;border-top:1px solid rgba(77,141,255,0.16);font-size:13px;color:#8C9AB3}
+.sidebar-footer .logout-btn{cursor:pointer;color:#F87171;margin-top:4px;display:inline-block;font-size:13px}
 .sidebar-footer .logout-btn:hover{text-decoration:underline}
 .main{flex:1;display:flex;flex-direction:column;overflow:hidden}
-.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid #2a2d3e;background:#1a1d2e}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid rgba(77,141,255,0.16);background:#0B111C}
 .topbar h1{font-size:18px}
-.topbar .user-info{font-size:13px;color:#8892b0}
+.topbar .user-info{font-size:13px;color:#8C9AB3}
 .content{padding:24px 28px;overflow-y:auto;flex:1}
 /* ── Cards ── */
 .stats-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:24px}
 @media (min-width:1600px){.stats-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:760px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.stat-card{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:12px;padding:16px 18px;transition:border-color .2s;min-height:112px;display:flex;flex-direction:column;justify-content:center}
-.stat-card:hover{border-color:#6366f1}
+.stat-card{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:12px;padding:16px 18px;transition:border-color .2s;min-height:112px;display:flex;flex-direction:column;justify-content:center}
+.stat-card:hover{border-color:#4D8DFF}
 .stat-card .stat-value{font-size:32px;font-weight:700;color:#e1e4eb;line-height:1.2}
-.stat-card .stat-label{font-size:13px;color:#8892b0;margin-top:4px}
+.stat-card .stat-label{font-size:13px;color:#8C9AB3;margin-top:4px}
 .stat-card .stat-icon{font-size:24px;margin-bottom:8px}
-.stat-card.accent-purple .stat-icon{color:#6366f1}
-.stat-card.accent-green .stat-icon{color:#34d399}
-.stat-card.accent-amber .stat-icon{color:#f59e0b}
-.stat-card.accent-cyan .stat-icon{color:#22d3ee}
-.stat-card.accent-red .stat-icon{color:#f87171}
-.stat-card.accent-pink .stat-icon{color:#e879f9}
+.stat-card.accent-purple .stat-icon{color:#4D8DFF}
+.stat-card.accent-green .stat-icon{color:#45D8E8}
+.stat-card.accent-amber .stat-icon{color:#7FB2FF}
+.stat-card.accent-cyan .stat-icon{color:#45D8E8}
+.stat-card.accent-red .stat-icon{color:#7FB2FF}
+.stat-card.accent-pink .stat-icon{color:#45D8E8}
 /* ── Chart container ── */
 .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:28px}
-.chart-card{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:12px;padding:20px}
-.chart-card h3{font-size:14px;color:#8892b0;margin-bottom:12px}
+.chart-card{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:12px;padding:20px}
+.chart-card h3{font-size:14px;color:#8C9AB3;margin-bottom:12px}
 .chart-card canvas{max-height:220px}
 /* ── Table ── */
-.table-container{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:12px;overflow:hidden}
-.table-toolbar{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #2a2d3e;flex-wrap:wrap;gap:8px}
+.table-container{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:12px;overflow:hidden}
+.table-toolbar{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid rgba(77,141,255,0.16);flex-wrap:wrap;gap:8px}
 .table-toolbar .search-box{display:flex;gap:8px}
-.table-toolbar input{padding:8px 12px;border:1px solid #2a2d3e;border-radius:6px;background:#0f1117;color:#e1e4eb;font-size:13px;outline:none;width:200px}
-.table-toolbar input:focus{border-color:#6366f1}
-.table-toolbar .total-label{font-size:13px;color:#8892b0}
+.table-toolbar input{padding:8px 12px;border:1px solid rgba(77,141,255,0.16);border-radius:6px;background:#0f1117;color:#e1e4eb;font-size:13px;outline:none;width:200px}
+.table-toolbar input:focus{border-color:#4D8DFF}
+.table-toolbar .total-label{font-size:13px;color:#8C9AB3}
 table{width:100%;border-collapse:collapse}
-thead th{text-align:left;padding:10px 16px;font-size:12px;color:#8892b0;font-weight:500;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #2a2d3e;background:#141724}
+thead th{text-align:left;padding:10px 16px;font-size:12px;color:#8C9AB3;font-weight:500;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid rgba(77,141,255,0.16);background:#141724}
 tbody td{padding:10px 16px;font-size:13px;border-bottom:1px solid #1e2132;color:#c8cdd8}
-tbody tr:hover{background:#222538}
+tbody tr:hover{background:rgba(77,141,255,0.10)}
 tbody tr:last-child td{border-bottom:none}
 .status-tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:500}
-.status-tag.yes{background:rgba(52,211,153,.15);color:#34d399}
-.status-tag.no{background:rgba(248,113,113,.15);color:#f87171}
+.status-tag.yes{background:rgba(52,211,153,.15);color:#45D8E8}
+.status-tag.no{background:rgba(248,113,113,.15);color:#F87171}
 /* ── Pagination ── */
 .pagination{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;border-top:1px solid #1e2132}
-.pagination button{background:#0f1117;border:1px solid #2a2d3e;color:#8892b0;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px;transition:all .15s}
-.pagination button:hover{background:#222538;color:#e1e4eb;border-color:#6366f1}
+.pagination button{background:#0f1117;border:1px solid rgba(77,141,255,0.16);color:#8C9AB3;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:13px;transition:all .15s}
+.pagination button:hover{background:rgba(77,141,255,0.10);color:#e1e4eb;border-color:#4D8DFF}
 .pagination button:disabled{opacity:.4;cursor:not-allowed}
-.pagination .page-info{font-size:13px;color:#8892b0}
+.pagination .page-info{font-size:13px;color:#8C9AB3}
 /* ── Modal ── */
 .modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:100;align-items:center;justify-content:center}
 .modal-overlay.open{display:flex}
-.modal{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:16px;width:90%;max-width:520px;max-height:80vh;overflow-y:auto;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:16px;width:90%;max-width:520px;max-height:80vh;overflow-y:auto;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .modal h2{font-size:18px;margin-bottom:16px}
-.modal .close-btn{float:right;background:none;border:none;color:#8892b0;cursor:pointer;font-size:20px}
+.modal .close-btn{float:right;background:none;border:none;color:#8C9AB3;cursor:pointer;font-size:20px}
 .modal .close-btn:hover{color:#e1e4eb}
 .modal field{display:flex;gap:12px;align-items:baseline;margin-bottom:10px;font-size:14px}
-.modal field label{color:#8892b0;flex:0 0 100px}
+.modal field label{color:#8C9AB3;flex:0 0 100px}
 .modal field span{flex:1;min-width:0;word-break:break-word;overflow-wrap:anywhere}
 /* ── Feedback / Survey ── */
-.feedback-entry{background:#0f1117;border:1px solid #2a2d3e;border-radius:8px;padding:14px;margin-bottom:10px}
-.feedback-entry .ts{font-size:11px;color:#8892b0;margin-bottom:6px}
+.feedback-entry{background:#0f1117;border:1px solid rgba(77,141,255,0.16);border-radius:8px;padding:14px;margin-bottom:10px}
+.feedback-entry .ts{font-size:11px;color:#8C9AB3;margin-bottom:6px}
 .feedback-entry .text{font-size:13px;line-height:1.6;white-space:pre-wrap}
 .survey-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-bottom:24px}
-.survey-stat-box{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:10px;padding:16px}
-.survey-stat-box h3{font-size:13px;color:#8892b0;margin-bottom:10px}
+.survey-stat-box{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:10px;padding:16px}
+.survey-stat-box h3{font-size:13px;color:#8C9AB3;margin-bottom:10px}
 .survey-stat-box .stat-item{display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid #1e2132}
 .survey-stat-box .stat-item:last-child{border-bottom:none}
 .bar-bg{height:6px;background:#1e2132;border-radius:3px;margin-top:4px;overflow:hidden}
-.bar-fill{height:100%;border-radius:3px;background:#6366f1;transition:width .4s}
-.other-box{background:#0f1117;border:1px solid #2a2d3e;border-radius:8px;padding:12px;margin-top:6px;font-size:13px;color:#c8cdd8}
+.bar-fill{height:100%;border-radius:3px;background:#4D8DFF;transition:width .4s}
+.other-box{background:#0f1117;border:1px solid rgba(77,141,255,0.16);border-radius:8px;padding:12px;margin-top:6px;font-size:13px;color:#c8cdd8}
 /* ── Responsive ── */
-@media(max-width:768px){
-  .sidebar{width:56px}
-  .sidebar-header h2 span,.sidebar-header p,.nav-item span,.sidebar-footer span{display:none}
-  .sidebar-header .badge{display:none}
-  .nav-item{padding:12px;justify-content:center}
-  .content{padding:16px}
-  .stats-grid{grid-template-columns:repeat(2,1fr)}
-  .chart-row{grid-template-columns:1fr}
-  .table-toolbar{flex-direction:column;align-items:stretch}
-  .table-toolbar input{width:100%}
-}
+/* 旧 768 断点已由 2026-11-20 的 900 断点抽屉式布局取代 */
 /* ── Survey per-question ── */
-.question-block{background:#1a1d2e;border:1px solid #2a2d3e;border-radius:12px;padding:20px;margin-bottom:16px}
+.question-block{background:#0B111C;border:1px solid rgba(77,141,255,0.16);border-radius:12px;padding:20px;margin-bottom:16px}
 .question-block h3{font-size:15px;font-weight:600;margin-bottom:8px}
-.question-block .q-desc{font-size:12px;color:#8892b0;margin-bottom:12px}
+.question-block .q-desc{font-size:12px;color:#8C9AB3;margin-bottom:12px}
 .question-block .answer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}
-.answer-tag{display:inline-block;padding:4px 10px;border-radius:6px;font-size:12px;background:#0f1117;border:1px solid #2a2d3e}
-.answer-tag .idx{color:#5a5d72;margin-right:4px}
+.answer-tag{display:inline-block;padding:4px 10px;border-radius:6px;font-size:12px;background:#0f1117;border:1px solid rgba(77,141,255,0.16)}
+.answer-tag .idx{color:#5C6B84;margin-right:4px}
 .answer-row{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
 /* ── Empty state ── */
-.empty-state{text-align:center;padding:40px;color:#8892b0}
+.empty-state{text-align:center;padding:40px;color:#8C9AB3}
 .empty-state .icon{font-size:48px;margin-bottom:12px;opacity:.5}
 .empty-state p{font-size:14px}
 
 /* ── 2026-11-19 后台体验优化 ── */
 .topbar-actions { display:flex; align-items:center; gap:10px; }
 .ghost-btn {
-  background:transparent; border:1px solid #2a2d3e; color:#a8b2d1;
+  background:transparent; border:1px solid rgba(77,141,255,0.16); color:#a8b2d1;
   padding:6px 12px; border-radius:8px; font-size:12px; cursor:pointer; transition:.18s;
 }
-.ghost-btn:hover { border-color:#6366f1; color:#e1e4eb; background:rgba(99,102,241,.08); }
+.ghost-btn:hover { border-color:#4D8DFF; color:#e1e4eb; background:rgba(77,141,255,.08); }
 .muted { color:#6b7591; font-size:12px; }
-.skel-row { height:14px; border-radius:6px; margin:14px 0; background:linear-gradient(90deg,#1a1d2e 25%,#22263a 37%,#1a1d2e 63%); background-size:400% 100%; animation:skel 1.2s ease-in-out infinite; }
+.skel-row { height:14px; border-radius:6px; margin:14px 0; background:linear-gradient(90deg,#0B111C 25%,#22263a 37%,#0B111C 63%); background-size:400% 100%; animation:skel 1.2s ease-in-out infinite; }
 @keyframes skel { 0%{background-position:100% 50%} 100%{background-position:0 50%} }
 .table-container table thead th { position:sticky; top:0; z-index:2; }
 .fb-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
 .fb-toolbar input {
-  flex:1; max-width:320px; background:#141727; border:1px solid #2a2d3e; color:#e1e4eb;
+  flex:1; max-width:320px; background:#141727; border:1px solid rgba(77,141,255,0.16); color:#e1e4eb;
   padding:8px 12px; border-radius:8px; font-size:13px;
 }
-.fb-toolbar input:focus { outline:none; border-color:#6366f1; }
+.fb-toolbar input:focus { outline:none; border-color:#4D8DFF; }
 @media (max-width: 760px) {
   .topbar { flex-wrap:wrap; gap:8px; }
   .topbar-actions { width:100%; justify-content:flex-end; }
+}
+
+/* ══════════ 2026-11-20 视觉升级：深空科技蓝 + 细线质感 ══════════ */
+:root {
+  --bg:#060A12; --surface:#0B111C; --surface-2:#101826;
+  --line:rgba(77,141,255,.16); --line-strong:rgba(77,141,255,.28);
+  --ink:#E8EEF9; --ink-2:#8C9AB3; --ink-3:#5C6B84;
+  --accent:#4D8DFF; --cyan:#45D8E8;
+  --ease:cubic-bezier(.22,.8,.22,1);
+}
+html, body { background:var(--bg) !important; color:var(--ink) !important; }
+body { font-feature-settings:"tnum" 1; letter-spacing:.01em; }
+
+.sidebar {
+  background:linear-gradient(180deg,#0B111C 0%,#080D16 100%) !important;
+  border-right:1px solid var(--line) !important;
+  width:236px !important;
+}
+.sidebar-header { padding:22px 20px 18px !important; border-bottom:1px solid var(--line) !important; }
+.sidebar-header h2 { font-size:15px !important; letter-spacing:.02em; }
+.sidebar-header h2 span { display:none; }           /* 去掉齿轮 emoji */
+.sidebar-header .badge {
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9px; letter-spacing:.16em;
+  background:rgba(77,141,255,.12); color:var(--accent); border:1px solid var(--line-strong);
+  border-radius:999px; padding:2px 8px; text-transform:uppercase;
+}
+.sidebar-header p { color:var(--ink-3) !important; font-family:ui-monospace,Menlo,monospace; font-size:10px; letter-spacing:.14em; }
+
+.nav-item {
+  margin:2px 12px; padding:10px 12px !important; border-radius:10px; border-left:none !important;
+  color:var(--ink-2) !important; font-size:13px !important; gap:11px;
+  transition:background .2s var(--ease), color .2s var(--ease);
+}
+.nav-item:hover { background:rgba(77,141,255,.07); color:var(--ink) !important; }
+.nav-item.active {
+  background:linear-gradient(90deg, rgba(69,216,232,.16), rgba(77,141,255,.10)) !important;
+  color:#BFE9FF !important; font-weight:500;
+  box-shadow:inset 0 0 0 1px var(--line-strong);
+}
+.nav-icon { width:18px !important; height:18px; display:inline-flex; align-items:center; justify-content:center; }
+.nav-icon svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.6; }
+
+.topbar {
+  padding:14px 28px !important; background:rgba(11,17,28,.82) !important;
+  border-bottom:1px solid var(--line) !important; backdrop-filter:blur(12px);
+  position:sticky; top:0; z-index:20;
+}
+.topbar h1 { font-size:19px !important; font-weight:600; letter-spacing:-.01em; }
+.topbar-actions .ghost-btn {
+  border:1px solid var(--line) !important; background:rgba(16,24,38,.6) !important;
+  color:var(--ink-2) !important; border-radius:9px; padding:7px 13px;
+  font-size:12px; letter-spacing:.02em; transition:all .2s var(--ease);
+}
+.topbar-actions .ghost-btn:hover {
+  color:var(--ink) !important; border-color:var(--line-strong) !important;
+  background:rgba(77,141,255,.10) !important; transform:translateY(-1px);
+}
+.muted { color:var(--ink-3) !important; font-family:ui-monospace,Menlo,monospace; font-size:11px !important; }
+
+.content { padding:26px 28px 40px !important; }
+
+/* 统计卡 */
+.stats-grid { gap:14px !important; }
+.stat-card {
+  background:linear-gradient(160deg,#101826 0%,#0B111C 100%) !important;
+  border:1px solid var(--line) !important; border-radius:14px !important;
+  padding:18px 18px 16px !important; min-height:118px !important;
+  position:relative; overflow:hidden; transition:border-color .2s var(--ease), transform .2s var(--ease);
+}
+.stat-card:hover { border-color:var(--line-strong) !important; transform:translateY(-2px); }
+.stat-card::after {
+  content:""; position:absolute; inset:0 0 auto 0; height:1px;
+  background:linear-gradient(90deg,transparent,rgba(69,216,232,.35),transparent);
+}
+.stat-card .stat-icon { width:22px; height:22px; margin-bottom:10px; opacity:.9; }
+.stat-card .stat-icon svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.6; }
+.stat-card .stat-value { font-size:34px !important; font-weight:600 !important; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.stat-card .stat-label {
+  font-family:ui-monospace,Menlo,monospace; font-size:10px !important; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--ink-3) !important; margin-top:8px;
+}
+.stat-card > div[style*="font-size:11px"] { color:var(--ink-3) !important; }
+
+/* 图表卡 */
+.chart-card {
+  background:linear-gradient(160deg,#101826 0%,#0B111C 100%) !important;
+  border:1px solid var(--line) !important; border-radius:14px !important; padding:18px 20px !important;
+}
+.chart-card h3 {
+  font-family:ui-monospace,Menlo,monospace; font-size:10px !important; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--ink-3) !important; margin-bottom:14px !important;
+}
+
+/* 表格 */
+.table-container {
+  background:linear-gradient(160deg,#101826 0%,#0B111C 100%) !important;
+  border:1px solid var(--line) !important; border-radius:14px !important; overflow:hidden;
+}
+.table-toolbar { padding:14px 18px !important; border-bottom:1px solid var(--line) !important; background:transparent !important; }
+.table-container table { width:100%; border-collapse:collapse; }
+.table-container thead th {
+  background:#0B111C !important; color:var(--ink-3) !important;
+  font-family:ui-monospace,Menlo,monospace; font-size:10px !important; letter-spacing:.14em;
+  text-transform:uppercase; font-weight:500; padding:11px 16px !important;
+  border-bottom:1px solid var(--line) !important; text-align:left;
+}
+.table-container tbody td { padding:13px 16px !important; font-size:13px; border-bottom:1px solid rgba(77,141,255,.07) !important; color:var(--ink); }
+.table-container tbody tr { transition:background .16s var(--ease); }
+.table-container tbody tr:hover { background:rgba(77,141,255,.06) !important; }
+.table-container tbody tr:last-child td { border-bottom:none !important; }
+
+.status-tag {
+  font-family:ui-monospace,Menlo,monospace; font-size:10px; letter-spacing:.06em;
+  padding:3px 9px !important; border-radius:6px; border:1px solid transparent;
+}
+.status-tag.yes { background:rgba(69,216,232,.10) !important; color:var(--cyan) !important; border-color:rgba(69,216,232,.25); }
+.status-tag.no { background:rgba(140,154,179,.08) !important; color:var(--ink-3) !important; border-color:rgba(140,154,179,.18); }
+
+.pagination { padding:14px 18px !important; border-top:1px solid var(--line) !important; }
+.pagination button {
+  background:rgba(16,24,38,.8) !important; border:1px solid var(--line) !important;
+  color:var(--ink-2) !important; border-radius:8px; padding:6px 14px; font-size:12px;
+  transition:all .2s var(--ease);
+}
+.pagination button:not(:disabled):hover { color:var(--ink) !important; border-color:var(--line-strong) !important; }
+.pagination button:disabled { opacity:.32; cursor:not-allowed; }
+.page-info { color:var(--ink-3) !important; font-size:12px; }
+
+/* 搜索框 */
+.search-box input, .fb-toolbar input {
+  background:#080D16 !important; border:1px solid var(--line) !important;
+  border-radius:9px !important; color:var(--ink) !important; padding:9px 13px !important; font-size:13px !important;
+  transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
+}
+.search-box input:focus, .fb-toolbar input:focus {
+  outline:none !important; border-color:var(--accent) !important;
+  box-shadow:0 0 0 3px rgba(77,141,255,.14);
+}
+.search-box button {
+  background:linear-gradient(180deg,#4D8DFF,#3A73E0) !important; border:none !important;
+  border-radius:9px !important; color:#fff !important; font-size:12px !important;
+  padding:9px 16px !important; transition:filter .2s var(--ease);
+}
+.search-box button:hover { filter:brightness(1.08); }
+
+/* 反馈条目 */
+.feedback-entry {
+  background:linear-gradient(160deg,#101826 0%,#0B111C 100%) !important;
+  border:1px solid var(--line) !important; border-radius:12px !important;
+  padding:14px 16px !important; margin-bottom:10px;
+  transition:border-color .2s var(--ease);
+}
+.feedback-entry:hover { border-color:var(--line-strong) !important; }
+.feedback-entry .ts { font-family:ui-monospace,Menlo,monospace; font-size:10px; letter-spacing:.1em; color:var(--ink-3) !important; }
+.feedback-entry .text { font-size:13px; line-height:1.75; color:var(--ink) !important; }
+
+/* 空状态 / 骨架 */
+.empty-state { color:var(--ink-3) !important; padding:56px 20px; text-align:center; }
+.skel-row { background:linear-gradient(90deg,#101826 25%,#182238 37%,#101826 63%) !important; }
+
+/* 滚动条 */
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:rgba(77,141,255,.18); border-radius:8px; border:2px solid transparent; background-clip:content-box; }
+::-webkit-scrollbar-thumb:hover { background:rgba(77,141,255,.32); background-clip:content-box; }
+
+/* 登录页同步 */
+.login-card, .login-box { background:linear-gradient(160deg,#101826,#0B111C) !important; border:1px solid var(--line) !important; }
+
+/* 打磨二轮 */
+.stat-card .stat-label { font-size:11px !important; color:#6B7A94 !important; letter-spacing:.10em !important; }
+.table-container tbody td { color:#D5DEEE !important; }
+.table-container tbody td[style*="color:#8C9AB3"] { color:#9AA7BF !important; }
+.chart-card { transition:border-color .2s var(--ease); }
+.chart-card:hover { border-color:var(--line-strong) !important; }
+.sidebar-header p { opacity:.55; letter-spacing:.2em !important; font-size:9.5px !important; }
+.sidebar-footer > div:first-child { color:#5C6B84; }
+.logout-btn { color:#8C9AB3 !important; }
+.logout-btn:hover { color:#FF8A8A !important; }
+
+/* ══════════ 2026-11-20 移动端适配 ══════════ */
+.table-scroll-hint { display:none; }
+.nav-toggle, .nav-close { display:none; }
+.nav-backdrop {
+  position:fixed; inset:0; background:rgba(3,6,12,.66); backdrop-filter:blur(2px);
+  opacity:0; pointer-events:none; transition:opacity .24s var(--ease); z-index:55;
+}
+.nav-backdrop.show { opacity:1; pointer-events:auto; }
+
+@media (max-width: 900px) {
+  .nav-toggle {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:40px; height:40px; margin-right:8px; border-radius:10px;
+    border:1px solid var(--line); background:rgba(16,24,38,.7); color:var(--ink-2); cursor:pointer;
+  }
+  .nav-toggle:active { transform:scale(.96); }
+
+  .sidebar {
+    position:fixed; top:0; left:0; bottom:0; width:264px !important;
+    transform:translateX(-100%); transition:transform .26s var(--ease);
+    z-index:60; box-shadow:none;
+  }
+  .sidebar.open { transform:none; box-shadow:0 0 60px rgba(0,0,0,.7); }
+  .nav-close {
+    display:inline-flex; align-items:center; justify-content:center;
+    position:absolute; top:14px; right:12px; width:32px; height:32px;
+    border-radius:8px; border:1px solid var(--line); background:transparent;
+    color:var(--ink-3); cursor:pointer;
+  }
+  .main { width:100% !important; }
+  .topbar { padding:10px 14px !important; gap:8px; justify-content:flex-start !important; flex-wrap:nowrap !important; }
+  .topbar-actions { margin-left:auto; width:auto !important; flex-wrap:nowrap; }
+  .topbar h1 { font-size:17px !important; }
+  .topbar-actions { gap:8px !important; }
+  .topbar-actions .ghost-btn { padding:6px 10px !important; font-size:11px !important; }
+  .muted { display:none; }                 /* 手机上省空间，保留刷新/导出 */
+  .content { padding:16px 14px 32px !important; }
+
+  .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:10px !important; }
+  .stat-card { min-height:98px !important; padding:14px !important; }
+  .stat-card .stat-value { font-size:27px !important; }
+
+  .chart-row { grid-template-columns:1fr !important; }
+  .chart-card canvas { max-height:190px !important; }
+
+  .table-scroll-hint {
+    display:flex; align-items:center; gap:6px; padding:8px 14px 0;
+    font-size:11px; color:#5C6B84; font-family:ui-monospace,Menlo,monospace; letter-spacing:.06em;
+  }
+  /* 表格：容器横向滚动，表格保底宽度 */
+  .table-container { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .table-container table { min-width:620px; }
+  .table-toolbar { flex-wrap:wrap; gap:10px; }
+  .search-box { width:100%; }
+  .search-box input { flex:1; min-width:0; }
+  .pagination { justify-content:center; }
+
+  .feedback-entry { padding:12px 13px !important; }
+  .fb-toolbar input { max-width:none !important; width:100%; }
+}
+@media (max-width: 420px) {
+  .topbar-actions .ghost-btn:first-of-type { display:none; }  /* 极窄屏先藏「导出」 */
+  .stat-card .stat-value { font-size:24px !important; }
+}
+/* 触屏控件放大 */
+@media (pointer: coarse) {
+  .nav-item { padding:13px 14px !important; }
+  .pagination button { min-height:38px; }
 }
 </style>
 </head>
@@ -168,7 +409,7 @@ tbody tr:last-child td{border-bottom:none}
 <!-- Login -->
 <div id="login-page">
   <div class="login-card">
-    <h1><span></span> NeuroAccess <span style="font-size:13px;color:#8892b0;font-weight:400">Admin</span></h1>
+    <h1><img src="/icon-mark.png" alt="" style="width:24px;height:24px;border-radius:6px;vertical-align:-6px;margin-right:7px"> NeuroAccess <span style="font-size:13px;color:#8C9AB3;font-weight:400">Admin</span></h1>
     <p id="login-desc">管理后台 — 仅限管理员登录</p>
     <div class="form-group">
       <label>用户名</label>
@@ -190,27 +431,33 @@ tbody tr:last-child td{border-bottom:none}
 <!-- App -->
 <div id="app">
   <div class="sidebar">
+    <button class="nav-close" onclick="toggleNav(false)" aria-label="关闭">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
     <div class="sidebar-header">
-      <h2><span>⚙️</span> NeuroAccess</h2>
+      <h2><img src="/icon-mark.png" alt="" style="width:24px;height:24px;border-radius:6px;vertical-align:-6px;margin-right:7px"> NeuroAccess</h2>
       <span class="badge">Admin</span>
-      <p style="margin-top:6px">V 2.5</p>
+      <p style="margin-top:6px">V 3.0</p>
     </div>
     <div class="nav-item active" data-view="dashboard" onclick="navigate('dashboard')">
-      <span class="nav-icon">📊</span><span>仪表盘</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span>仪表盘</span>
     </div>
     <div class="nav-item" data-view="users" onclick="navigate('users')">
-      <span class="nav-icon">👥</span><span>用户管理</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span>用户管理</span>
     </div>
     <div class="nav-item" data-view="feedback" onclick="navigate('feedback')">
-      <span class="nav-icon">💬</span><span>意见反馈</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span>意见反馈</span>
     </div>
     <div class="nav-item" data-view="survey" onclick="navigate('survey')">
-      <span class="nav-icon">📋</span><span>问卷调查</span>
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M9 2h6a1 1 0 0 1 1 1v1H8V3a1 1 0 0 1 1-1z"/><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 11h6M9 15h4"/></svg></span><span>问卷调查</span>
+    </div>
+    <div class="nav-item" data-view="stats" onclick="navigate('stats')">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></span><span>统计报表</span>
     </div>
     <div class="sidebar-footer">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <div style="font-size:11px;">Logged in as</div>
-        <span class="lang-toggle" onclick="toggleLang()" style="cursor:pointer;font-size:11px;background:#222538;padding:2px 8px;border-radius:4px;border:1px solid #2a2d3e">EN</span>
+        <span class="lang-toggle" onclick="toggleLang()" style="cursor:pointer;font-size:11px;background:rgba(77,141,255,0.10);padding:2px 8px;border-radius:4px;border:1px solid rgba(77,141,255,0.16)">EN</span>
       </div>
       <div id="admin-username" style="font-weight:500;color:#e1e4eb">admin</div>
       <div class="logout-btn" onclick="handleLogout()" id="logout-text">退出登录 →</div>
@@ -218,7 +465,13 @@ tbody tr:last-child td{border-bottom:none}
   </div>
   <div class="main">
     <div class="topbar">
-      <h1 id="page-title">仪表盘</h1>
+      <button class="nav-toggle" id="nav-toggle" onclick="toggleNav()" aria-label="菜单">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div style="display:flex;flex-direction:column;gap:3px">
+        <span style="font-family:ui-monospace,Menlo,monospace;font-size:10px;letter-spacing:.18em;color:#5C6B84;text-transform:uppercase">Administration</span>
+        <h1 id="page-title">仪表盘</h1>
+      </div>
       <div class="topbar-actions">
         <span class="muted" id="last-updated"></span>
         <button class="ghost-btn" onclick="exportCurrentCsv()">导出 CSV</button>
@@ -257,7 +510,7 @@ const _TR = {
     loginErrEmpty: '请输入用户名和密码',
     loginErrFail: '登录失败',
     loginErrNetwork: '网络错误，请重试',
-    loginErrCaptcha: '请先完成人机验证',
+    loginErrCaptcha: '请稍候…',
     captchaLabel: '人机验证',
     captchaPH: '输入计算结果',
     captchaRefresh: '换一题',
@@ -274,6 +527,7 @@ const _TR = {
     navUsers: '用户管理',
     navFeedback: '意见反馈',
     navSurvey: '问卷调查',
+    navStats: '统计报表',
     // dashboard
     totalUsers: '总用户数',
     realUsers: '真实用户',
@@ -630,7 +884,7 @@ function applyLang() {
   document.querySelector('#logout-text').textContent = T('logout');
   // Nav items in order (text span is the 2nd child of each nav-item)
   const navItems = document.querySelectorAll('.nav-item');
-  const navKeys = ['navDashboard','navUsers','navFeedback','navSurvey'];
+  const navKeys = ['navDashboard','navUsers','navFeedback','navSurvey','navStats'];
   navItems.forEach((item, i) => {
     const spans = item.querySelectorAll('span');
     // Last span is the text (after nav-icon)
@@ -762,9 +1016,9 @@ function navigate(view) {
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
   const target = document.querySelector(`.nav-item[data-view="${view}"]`);
   if (target) target.classList.add('active');
-  const titles = {dashboard:T('navDashboard'),users:T('navUsers'),feedback:T('navFeedback'),survey:T('navSurvey')};
+  const titles = {dashboard:T('navDashboard'),users:T('navUsers'),feedback:T('navFeedback'),survey:T('navSurvey'),stats:T('navStats')};
   document.getElementById('page-title').textContent = titles[view] || T('navDashboard');
-  const renderers = {dashboard:renderDashboard,users:renderUsers,feedback:renderFeedback,survey:renderSurvey};
+  const renderers = {dashboard:renderDashboard,users:renderUsersWithFilter,feedback:renderFeedback,survey:renderSurvey,stats:renderStats};
   if (renderers[view]) {
     try { renderers[view](); } catch(e) {
       document.getElementById('page-content').innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${T('loadError')}: ${e.message}</p></div>`;
@@ -772,50 +1026,135 @@ function navigate(view) {
   }
 }
 
+
+// ── 统计报表（2026-11-22：并进后台，数据源 nginx 日志 + 数据库）──
+const STATS_MODULE = { '/': '首页/分析', '/login': '登录', '/register': '注册', '/reports': '报告列表',
+  '/guide': 'EEG 知识库', '/cases': '案例库', '/eeg-simulator': 'EEG 模拟器', '/account': '账号设置',
+  '/compare': '报告对比', '/privacy': '隐私政策', '/terms': '服务条款', '/disclaimer': '免责声明' };
+let _statsCharts = [];
+
+async function renderStats() {
+  const el = document.getElementById('page-content');
+  el.innerHTML = '<div class="empty-state"><p>统计加载中…</p></div>';
+  let d;
+  try {
+    const res = await fetch('/api/admin/stats', { headers: { Authorization: `Bearer ${TOKEN}` } });
+    d = await res.json();
+    if (!d.success) throw new Error(d.detail || '接口失败');
+  } catch (e) {
+    el.innerHTML = '<div class="empty-state"><p>' + T('loadError') + ': ' + e.message + '</p></div>';
+    return;
+  }
+  const v = d.visits || { daily: [], pages: [], todayPV: 0, todayUV: 0, weekPV: 0, weekUV: 0 };
+  const BOX = 'background:#0B111C;border:1px solid rgba(77,141,255,.16);border-radius:12px;padding:18px;margin-bottom:14px';
+  const TH = 'text-align:left;font-size:11px;color:#8C9AB3;letter-spacing:.06em;padding:6px 0;border-bottom:1px solid rgba(77,141,255,.16)';
+  const TD = 'padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);font-size:13px';
+
+  const kv = [['累计访问量 (PV)', v.weekPV], ['累计访客 (UV)', v.weekUV], ['今日访问量 (PV)', v.todayPV], ['今日访客 (UV)', v.todayUV]]
+    .map(function (x) {
+      return '<div><div style="font-size:11px;color:#8C9AB3">' + x[0] + '</div>' +
+             '<div style="font-size:24px;font-weight:700;margin-top:4px">' + x[1] + '</div></div>';
+    }).join('');
+
+  const dailyRows = v.daily.map(function (x) {
+    return '<tr><td style="' + TD + '">' + x.date + '</td><td style="' + TD + ';text-align:right">' + x.pv +
+           '</td><td style="' + TD + ';text-align:right">' + x.uv + '</td></tr>';
+  }).join('');
+
+  const pageRows = v.pages.map(function (p) {
+    return '<tr><td style="' + TD + '">' + (STATS_MODULE[p.path] || p.path) + '</td>' +
+           '<td style="' + TD + ';color:#8C9AB3;font-family:monospace;font-size:12px">' + p.path + '</td>' +
+           '<td style="' + TD + ';text-align:right">' + p.n + '</td></tr>';
+  }).join('');
+
+  const siteRows = [['用户总数', d.totals.users], ['分析报告总数', d.totals.reports], ['意见反馈', d.totals.feedback],
+                    ['问卷调查', d.totals.surveys], ['平均信号质量分', d.totals.avg_quality]]
+    .map(function (x) {
+      return '<tr><td style="' + TD + '">' + x[0] + '</td><td style="' + TD + ';text-align:right">' + x[1] + '</td></tr>';
+    }).join('');
+
+  el.innerHTML =
+    '<div style="' + BOX + '"><h3 style="font-size:14px;margin-bottom:12px">访问概览' +
+      (v.firstDate ? '<span style="font-size:11px;color:#8C9AB3;font-weight:400;margin-left:8px">数据范围 ' + v.firstDate + ' → ' + v.lastDate + '（' + v.days + ' 天）</span>' : '') +
+      '</h3>' +
+      '<div style="display:flex;gap:40px;flex-wrap:wrap">' + kv + '</div></div>' +
+    '<div style="' + BOX + '"><h3 style="font-size:14px;margin-bottom:12px">每日访问（服务器日志，全部历史）</h3>' +
+      '<table style="width:100%;border-collapse:collapse"><tr><th style="' + TH + '">日期</th>' +
+      '<th style="' + TH + ';text-align:right">访问量 (PV)</th><th style="' + TH + ';text-align:right">访客 (UV)</th></tr>' +
+      dailyRows + '</table></div>' +
+    '<div style="' + BOX + '"><h3 style="font-size:14px;margin-bottom:12px">各模块访问排行</h3>' +
+      '<table style="width:100%;border-collapse:collapse"><tr><th style="' + TH + '">模块</th>' +
+      '<th style="' + TH + '">路径</th><th style="' + TH + ';text-align:right">访问量</th></tr>' +
+      pageRows + '</table></div>' +
+    '<div style="' + BOX + ';margin-bottom:0"><h3 style="font-size:14px;margin-bottom:12px">站点数据</h3>' +
+      '<table style="width:100%;border-collapse:collapse"><tr><th style="' + TH + '">指标</th>' +
+      '<th style="' + TH + ';text-align:right">数值</th></tr>' + siteRows + '</table></div>';
+}
+
+
+async function renderUsersWithFilter() {
+  await renderUsers();
+  const el = document.getElementById('page-content');
+  const table = el.querySelector('table');
+  if (!table) return;
+  const box = document.createElement('div');
+  box.style.cssText = 'margin-bottom:12px';
+  box.innerHTML = '<input id="user-filter" placeholder="搜索用户名或邮箱…" style="width:100%;max-width:320px;padding:8px 12px;border-radius:9px;border:1px solid rgba(77,141,255,.16);background:#0B111C;color:#e1e4eb;font-size:13px">';
+  el.insertBefore(box, el.firstChild);
+  const input = document.getElementById('user-filter');
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    table.querySelectorAll('tbody tr, tr').forEach((tr, i) => {
+      if (!i) return;
+      tr.style.display = tr.innerText.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+}
+
 // ── Dashboard ──
 async function renderDashboard() {
   const el = document.getElementById('page-content');
-  el.innerHTML = '<div style="text-align:center;padding:40px;color:#8892b0">'+T('loading')+'</div>';
+  el.innerHTML = '<div style="text-align:center;padding:40px;color:#8C9AB3">'+T('loading')+'</div>';
   try {
     const data = await api('/api/admin/dashboard');
     stampUpdated();
     el.innerHTML = `
       <div class="stats-grid">
         <div class="stat-card accent-purple">
-          <div class="stat-icon">👥</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg></div>
           <div class="stat-value">${data.totalUsers}</div>
           <div class="stat-label">${T('totalUsers')}</div>
-          <div style="font-size:11px;color:#5a5d72;margin-top:2px">${T('realUsers')}: ${data.realUsers} &middot; ${T('testUsers')}: ${data.testUsers}</div>
+          <div style="font-size:11px;color:#5C6B84;margin-top:2px">${T('realUsers')}: ${data.realUsers} &middot; ${T('testUsers')}: ${data.testUsers}</div>
         </div>
         <div class="stat-card accent-green">
-          <div class="stat-icon">📝</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg></div>
           <div class="stat-value">${data.totalReports}</div>
           <div class="stat-label">${T('totalReports')}</div>
         </div>
         <div class="stat-card accent-amber">
-          <div class="stat-icon">📋</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2h6a1 1 0 0 1 1 1v1H8V3a1 1 0 0 1 1-1zM9 11h6M9 15h4"/></svg></div>
           <div class="stat-value">${data.surveySubmissions}</div>
           <div class="stat-label">${T('surveySubmissions')}</div>
         </div>
         <div class="stat-card accent-cyan">
-          <div class="stat-icon">✅</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/></svg></div>
           <div class="stat-value">${data.surveyCompleted}</div>
           <div class="stat-label">${T('surveyCompletedLabel')}</div>
         </div>
         <div class="stat-card accent-red">
-          <div class="stat-icon">💬</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
           <div class="stat-value">${data.feedbackCount}</div>
           <div class="stat-label">${T('feedbackLabel')}</div>
         </div>
         <div class="stat-card accent-pink">
-          <div class="stat-icon">🔑</div>
+          <div class="stat-icon"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 3 3-3 3-2-2-3 3"/></svg></div>
           <div class="stat-value">${data.verificationCodes}</div>
           <div class="stat-label">${T('vcLabel')}</div>
         </div>
       </div>
       <div class="chart-row">
         <div class="chart-card">
-          <h3>📊 ${T('userTrend')} <span style="font-size:11px;color:#5a5d72;font-weight:400">最近 30 天</span></h3>
+          <h3>📊 ${T('userTrend')} <span style="font-size:11px;color:#5C6B84;font-weight:400">最近 30 天</span></h3>
           <canvas id="userChart"></canvas>
         </div>
         <div class="chart-card">
@@ -880,12 +1219,12 @@ async function drawUserChart() {
         labels: sortedLabels.map(k => k.slice(5)),
         datasets: [{
           data: sortedLabels.map(k => days[k]),
-          borderColor: '#6366f1',
-          backgroundColor: 'rgba(99,102,241,0.1)',
+          borderColor: '#4D8DFF',
+          backgroundColor: 'rgba(77,141,255,0.12)',
           fill: true,
           tension: 0.3,
           pointRadius: 4,
-          pointBackgroundColor: '#6366f1',
+          pointBackgroundColor: '#4D8DFF',
         }],
       },
       options: {
@@ -893,14 +1232,14 @@ async function drawUserChart() {
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: {ticks:{color:'#5a5d72',maxTicksLimit:8,maxRotation:0,autoSkip:true},grid:{color:'#1e2132'}},
-          y: {beginAtZero:true,ticks:{color:'#5a5d72',stepSize:1,precision:0},grid:{color:'#1e2132'}},
+          x: {ticks:{color:'#8C9AB3',maxTicksLimit:8,maxRotation:0,autoSkip:true},grid:{color:'rgba(77,141,255,0.10)'}},
+          y: {beginAtZero:true,ticks:{color:'#8C9AB3',stepSize:1,precision:0},grid:{color:'rgba(77,141,255,0.10)'}},
         },
       },
     });
   } catch(e) {
     const parent = canvas.parentElement;
-    if (parent) parent.innerHTML = '<p style="color:#8892b0">'+T('chartFailed')+'</p>';
+    if (parent) parent.innerHTML = '<p style="color:#8C9AB3">'+T('chartFailed')+'</p>';
   }
 }
 
@@ -920,7 +1259,7 @@ function drawDistChart(data) {
             data.surveySubmissions || 0,
             data.feedbackCount || 0,
           ],
-          backgroundColor: ['#6366f1','#34d399','#f59e0b','#f87171'],
+          backgroundColor: ['#4D8DFF','#45D8E8','#2F6BE0','#8C9AB3'],
           borderWidth: 0,
         }],
       },
@@ -930,7 +1269,7 @@ function drawDistChart(data) {
         plugins: {
           legend: {
             position: 'bottom',
-            labels: {color:'#8892b0',padding:12,font:{size:12}},
+            labels: {color:'#8C9AB3',padding:12,font:{size:12}},
           },
         },
       },
@@ -954,12 +1293,12 @@ async function renderUsers() {
     (data.users || []).forEach(u => {
       const terms = u.terms_accepted ? '<span class="status-tag yes">'+T('agreed')+'</span>' : '<span class="status-tag no">'+T('notAgreed')+'</span>';
       const survey = u.survey_completed ? '<span class="status-tag yes">'+T('completed')+'</span>' : '<span class="status-tag no">'+T('notCompleted')+'</span>';
-      const testBadge = u.is_test ? '<span class="status-tag" style="background:rgba(245,158,11,.15);color:#f59e0b">'+T('testBadge')+'</span>' : '';
+      const testBadge = u.is_test ? '<span class="status-tag" style="background:rgba(245,158,11,.15);color:#7FB2FF">'+T('testBadge')+'</span>' : '';
       const date = u.created_at ? u.created_at.slice(0,10) : '-';
       rows += `<tr onclick="showUserDetail(${u.id})" style="cursor:pointer">
         <td>${u.id}</td>
         <td><strong>${escapeHtml(u.username)}</strong> ${testBadge}</td>
-        <td style="color:#8892b0">${escapeHtml(u.email)}</td>
+        <td style="color:#8C9AB3">${escapeHtml(u.email)}</td>
         <td>${date}</td>
         <td>${terms}</td>
         <td>${survey}</td>
@@ -968,6 +1307,7 @@ async function renderUsers() {
     const totalPages = Math.max(1, Math.ceil(data.total / 20));
     el.innerHTML = `
       <div class="table-container">
+        <div class="table-scroll-hint">← 左右滑动查看完整表格</div>
         <div class="table-toolbar">
           <div style="display:flex;align-items:center;gap:12px">
             <span class="total-label">${T('totalUsers2')} <strong>${data.total}</strong> ${T('totalUsers3')}</span>
@@ -975,14 +1315,14 @@ async function renderUsers() {
           <div class="search-box">
             <input type="text" id="user-search" placeholder="${T('searchPH')}" value="${escapeHtml(userSearch)}"
                    onkeydown="if(event.key==='Enter'){userSearch=this.value;userPage=1;renderUsers()}">
-            <button class="btn" style="width:auto;padding:8px 16px;background:#6366f1;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px" onclick="userSearch=document.getElementById('user-search').value;userPage=1;renderUsers()">${T('searchBtn')}</button>
+            <button class="btn" style="width:auto;padding:8px 16px;background:#4D8DFF;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px" onclick="userSearch=document.getElementById('user-search').value;userPage=1;renderUsers()">${T('searchBtn')}</button>
           </div>
         </div>
         <table>
           <thead><tr>
             <th>${T('thId')}</th><th>${T('thUsername')}</th><th>${T('thEmail')}</th><th>${T('thDate')}</th><th>${T('thTerms')}</th><th>${T('thSurvey')}</th>
           </tr></thead>
-          <tbody>${rows || '<tr><td colspan="6" style="text-align:center;padding:30px;color:#8892b0">'+T('noUsers')+'</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="6" style="text-align:center;padding:30px;color:#8C9AB3">'+T('noUsers')+'</td></tr>'}</tbody>
         </table>
         <div class="pagination">
           <button onclick="userPage--;renderUsers()" ${userPage<=1?'disabled':''}>${T('prev')}</button>
@@ -998,7 +1338,7 @@ async function renderUsers() {
 
 async function showUserDetail(id) {
   document.getElementById('modal-title').textContent = `${T('userDetail')} #${id}`;
-  document.getElementById('modal-body').innerHTML = '<p style="color:#8892b0">'+T('loadingDot')+'</p>';
+  document.getElementById('modal-body').innerHTML = '<p style="color:#8C9AB3">'+T('loadingDot')+'</p>';
   openModal('user-modal');
   try {
     const u = await api(`/api/admin/users/${id}`);
@@ -1019,7 +1359,7 @@ async function showUserDetail(id) {
       `<field><label>${k}</label><span>${v}</span></field>`
     ).join('');
   } catch(e) {
-    document.getElementById('modal-body').innerHTML = `<p style="color:#f87171">${T('loadFailed')}: ${e.message}</p>`;
+    document.getElementById('modal-body').innerHTML = `<p style="color:#F87171">${T('loadFailed')}: ${e.message}</p>`;
   }
 }
 
@@ -1062,7 +1402,7 @@ function renderFeedbackFromCache() {
         if (e.rating) meta.push(`评分: ${e.rating}`);
         if (e.user_id) meta.push(`用户ID: ${e.user_id}`);
       }
-      const metaHtml = meta.length ? `<div class="text" style="color:#8892b0;font-size:12px;margin-bottom:4px">${meta.map(m => escapeHtml(m)).join(' · ')}</div>` : '';
+      const metaHtml = meta.length ? `<div class="text" style="color:#8C9AB3;font-size:12px;margin-bottom:4px">${meta.map(m => escapeHtml(m)).join(' · ')}</div>` : '';
       return `<div class="feedback-entry">
         <div class="ts">📅 ${escapeHtml(ts)}${e.source === 'log' ? ' <span style="opacity:.5">(旧日志)</span>' : ''}</div>
         ${metaHtml}
@@ -1071,7 +1411,7 @@ function renderFeedbackFromCache() {
     }).join('');
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-        <h2 style="font-size:16px;font-weight:600;margin:0">${T('allFeedback')} <span style="color:#8892b0;font-weight:400">(${shown.length}/${data.total} ${T('items')})</span></h2>
+        <h2 style="font-size:16px;font-weight:600;margin:0">${T('allFeedback')} <span style="color:#8C9AB3;font-weight:400">(${shown.length}/${data.total} ${T('items')})</span></h2>
         <div class="fb-toolbar" style="margin:0">
           <input id="fb-search" type="text" placeholder="搜索内容 / 姓名 / 邮箱" value="${escapeHtml(fbQuery)}"
                  oninput="fbQuery=this.value.trim().toLowerCase();renderFeedbackFromCache()">
@@ -1143,7 +1483,7 @@ function mapAnswerValue(qi, val) {
 async function renderSurvey() {
   setTimeout(stampUpdated, 0);
   const el = document.getElementById('page-content');
-  el.innerHTML = '<div style="text-align:center;padding:40px;color:#8892b0">加载中...</div>';
+  el.innerHTML = '<div style="text-align:center;padding:40px;color:#8C9AB3">加载中...</div>';
   try {
     const data = await api('/api/admin/survey');
     LAST.survey = data.entries || []; LAST.surveyTotal = data.total || LAST.survey.length;
@@ -1187,7 +1527,7 @@ async function renderSurvey() {
             `<div class="other-box" style="margin-bottom:6px">${escapeHtml(t)}</div>`
           ).join('');
         } else {
-          barsHtml = '<p style="color:#8892b0;font-size:13px">'+T('noData')+'</p>';
+          barsHtml = '<p style="color:#8C9AB3;font-size:13px">'+T('noData')+'</p>';
         }
       } else if (validTotal > 0) {
         allValidKeys.forEach(v => {
@@ -1199,7 +1539,7 @@ async function renderSurvey() {
             <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>`;
         });
       } else {
-        barsHtml = '<p style="color:#8892b0;font-size:13px">'+T('noData')+'</p>';
+        barsHtml = '<p style="color:#8C9AB3;font-size:13px">'+T('noData')+'</p>';
       }
 
       // Per-entry answers — 自由文本题不显示在明细里（已在上方列表展示）
@@ -1209,7 +1549,7 @@ async function renderSurvey() {
         return `<span class="answer-tag"><span class="idx">#${entries.indexOf(e)+1}</span>${escapeHtml(String(val))}</span>`;
       }).filter(Boolean);
       const detailHtml = ansTags.length
-        ? `<div style="font-size:12px;color:#5a5d72;margin-bottom:4px">📋 ${T('qDetail')} (${ansTags.length}/${entries.length})</div>
+        ? `<div style="font-size:12px;color:#5C6B84;margin-bottom:4px">📋 ${T('qDetail')} (${ansTags.length}/${entries.length})</div>
            <div class="answer-row">${ansTags.join('')}</div>`
         : '';
 
@@ -1228,7 +1568,7 @@ async function renderSurvey() {
     let reasonBlock = '';
     if (reasonEntries.length) {
       const reasonHtml = reasonEntries.map((e,i) =>
-        `<div class="other-box" style="margin-bottom:6px"><span style="color:#5a5d72">#${entries.indexOf(e)+1}</span> ${escapeHtml(e.q6_reason)}</div>`
+        `<div class="other-box" style="margin-bottom:6px"><span style="color:#5C6B84">#${entries.indexOf(e)+1}</span> ${escapeHtml(e.q6_reason)}</div>`
       ).join('');
       reasonBlock = `<div class="question-block">
         <h3>📝 Q6 补充：你不愿意继续使用的原因</h3>
@@ -1246,14 +1586,14 @@ async function renderSurvey() {
       }).join(' | ');
       const reason = e.q6_reason ? escapeHtml(e.q6_reason) : '';
       return `<div class="feedback-entry">
-        <div style="font-size:11px;color:#8892b0;margin-bottom:4px">#${i+1}</div>
+        <div style="font-size:11px;color:#8C9AB3;margin-bottom:4px">#${i+1}</div>
         <div class="text">${items}${reason ? '<br><strong>'+T('reason')+':</strong> '+reason : ''}</div>
       </div>`;
     }).join('');
 
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-        <h2 style="font-size:16px;font-weight:600">${T('surveyTitle')} <span style="color:#8892b0;font-weight:400">(${total} ${T('items')})</span></h2>
+        <h2 style="font-size:16px;font-weight:600">${T('surveyTitle')} <span style="color:#8C9AB3;font-weight:400">(${total} ${T('items')})</span></h2>
       </div>
       ${blocksHtml}
       ${reasonBlock}
@@ -1353,6 +1693,35 @@ function exportCurrentCsv() {
   }
   alert('当前页面暂无可导出的数据');
 }
+
+function toggleNav(force) {
+  const sb = document.querySelector('.sidebar');
+  if (!sb) return;
+  const open = force === undefined ? !sb.classList.contains('open') : !!force;
+  let bd = document.querySelector('.nav-backdrop');
+  if (!bd) {
+    bd = document.createElement('div');
+    bd.className = 'nav-backdrop';
+    bd.onclick = () => toggleNav(false);
+    document.body.appendChild(bd);
+  }
+  sb.classList.toggle('open', open);
+  bd.classList.toggle('show', open);
+  document.body.style.overflow = open && window.innerWidth <= 900 ? 'hidden' : '';
+}
+
+// 点击任意导航项后自动收起（仅移动端）
+document.addEventListener('click', (e) => {
+  const item = e.target.closest && e.target.closest('.nav-item');
+  if (item && window.innerWidth <= 900) toggleNav(false);
+});
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 900) {
+    document.querySelector('.sidebar')?.classList.remove('open');
+    document.querySelector('.nav-backdrop')?.classList.remove('show');
+    document.body.style.overflow = '';
+  }
+});
 
 function escapeHtml(str) {
   if (!str) return '';

@@ -1,5 +1,6 @@
 "use client";
 
+import ReportEEGChart from "@/components/ReportEEGChart";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -8,6 +9,7 @@ import { ArrowLeft, FileX, FileText, Waves, AlertTriangle, Download } from "luci
 import { StoredReport, getReportById, fetchServerReport, addReport } from "@/lib/reports-storage";
 import { useLang } from "@/lib/language-context";
 import ReportDetail from "@/components/ReportDetail";
+import ScoringLogicButton from "@/components/ScoringLogicButton";
 import { downloadCSV } from "@/lib/csv-export";
 
 import EegCanvasViewer from "@/components/eeg/EegCanvasViewer";
@@ -138,12 +140,10 @@ export default function ReportDetailPage() {
 
 
   // Loading state
+    // 2026-12-02：不再显示骨架屏（用户要求"不要这种加载形式"）。
+  // 服务端详情已加缓存，最慢 0.3s；空白等待比一排灰块更不刺眼。
   if (report === undefined) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
-      </div>
-    );
+    return <div className="min-h-[40vh]" aria-busy="true" aria-live="polite" />;
   }
 
   // Not found
@@ -188,14 +188,17 @@ export default function ReportDetailPage() {
           <ArrowLeft className="h-4 w-4" />
           {t("reports")}
         </Link>
-        <button
-          onClick={() => downloadCSV(report.id, report.fileName || "report", lang)}
-          className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] transition-colors"
-          title="Download CSV data"
-        >
-          <Download className="h-3.5 w-3.5" />
-          CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <ScoringLogicButton />
+          <button
+            onClick={() => downloadCSV(report.id, report.fileName || "report", lang)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] transition-colors"
+            title="Download CSV data"
+          >
+            <Download className="h-3.5 w-3.5" />
+            CSV
+          </button>
+        </div>
       </div>
 
       {/* Tab bar */}
@@ -238,7 +241,7 @@ export default function ReportDetailPage() {
         {activeTab === "eeg" && (
           <div>
             <ReportErrorBoundary fallback={t("noBandWaveform")}>
-              <EegCanvasViewer key={report.id + "eeg"} rid={report.id} fileName={report.fileName} height={460} />
+              <ReportEEGChart key={report.id + "eeg"} reportFileName={report.fileName} analysis={(report as any).analysis} id={report.id} />
             </ReportErrorBoundary>
           </div>
         )}

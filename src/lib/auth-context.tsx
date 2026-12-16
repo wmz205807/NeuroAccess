@@ -308,6 +308,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearReportsForUser(user?.id);
         localStorage.removeItem("neuroaccess-feedback");
         localStorage.removeItem("neuroaccess-survey");
+        // 2026-11-27：标记「刚注册」，供免责声明弹窗只在这一个时刻出现一次
+        try { sessionStorage.setItem("na-just-registered", "1"); } catch {}
         return { success: true };
       }
       if (data.needsCaptcha) {

@@ -89,15 +89,25 @@ export default function PostLoginModals() {
           sessionStorage.getItem("na-guest-entry") === "1" ||
           document.cookie.split(";").some((c) => c.trim() === "na-guest-entry=1");
       } catch {}
-      if (!onAuthPage && !policyPage && !guestEntry) {
+      // 2026-11-26：内容页（首页/知识库/案例库/模拟器）对游客开放浏览，
+      // 即便 cookie 还没读到也不该把人踢回登录页。
+      const guestBrowsable = ["/", "/guide", "/cases", "/eeg-simulator"].some(
+        (p) => pathname === p || pathname.startsWith(p + "/")
+      );
+      // 2026-12-01：token 存在但 user 还没就绪 = validateSession 正在跑，不能抢在它前面
+      // 把人踢回登录页（否则本地 neuroaccess-user 缺失时会被弹到 /login → 首页，报告页打不开）。
+      if (!token && !onAuthPage && !policyPage && !guestEntry && !guestBrowsable) {
         setShowTerms(false);
         setGuestCaptchaOpen(false);
         setShowUsernameSetup(false);
         router.replace("/login");
         return;
       }
-      setShowTerms(guestGate && savedVerified && !savedAccepted);
-      setGuestCaptchaOpen(guestGate && !savedVerified);
+      // 2026-12-16（用户要求）：**首次进入网站**（直接打开首页/工作台）不再弹
+      // 人机验证和三项勾选；只有点了「以游客身份浏览」（guest-entry 标记）的那次
+      // 游客登录才走验证 + 勾选。账号登录的人机验证在登录页，不受影响。
+      setShowTerms(guestGate && guestEntry && savedVerified && !savedAccepted);
+      setGuestCaptchaOpen(guestGate && guestEntry && !savedVerified);
       setShowUsernameSetup(false);
     }
   }, [user, token, termsAccepted, needsUsernameSetup, pathname]);

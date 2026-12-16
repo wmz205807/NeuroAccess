@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, ReactNode } fr
 import { getText, Lang } from "@/lib/translations";
 
 // 2026-11-09（用户要求）：网站仅保留 中文 / English / Deutsch / 日本語
-const LANGUAGES: Lang[] = ["zh", "en", "de", "ja"];
+const LANGUAGES: Lang[] = ["zh", "en", "es", "de", "ja"];
 
 // 支持的语言变体映射表
 // 键：浏览器语言代码（含变体），值：网站支持的语言代码
@@ -27,15 +27,15 @@ const LANGUAGE_ALIASES: Record<string, Lang> = {
   "en-IE": "en",
   "en-ZA": "en",
   "en-IN": "en",
-  // 西班牙文/法文/韩文变体（2026-11-09：网站不再提供这三种语言，统一回落到英文）
-  "es": "en",
-  "es-ES": "en",
-  "es-MX": "en",
-  "es-AR": "en",
-  "es-CO": "en",
-  "es-CL": "en",
-  "es-PE": "en",
-  "es-VE": "en",
+  // 西班牙文变体（2026-11-21：西语已上线，映射到 es）；法文/韩文仍回落到英文
+  "es": "es",
+  "es-ES": "es",
+  "es-MX": "es",
+  "es-AR": "es",
+  "es-CO": "es",
+  "es-CL": "es",
+  "es-PE": "es",
+  "es-VE": "es",
   // 法文变体
   "fr": "en",
   "fr-FR": "en",
@@ -111,6 +111,7 @@ export function LanguageProvider({ children, initialLang }: { children: ReactNod
   // SSR 和 CSR 初始值必须一致，避免 hydration mismatch
   // 优先使用服务端传入的 initialLang（来自 cookie），否则默认 "en"
   const [lang, setLangState] = useState<Lang>(initialLang || "en");
+
   const [isReady, setIsReady] = useState(false);
 
   // Mount 后应用语言偏好：用户显式保存的 localStorage 优先于 SSR 推断的 initialLang。
@@ -118,6 +119,13 @@ export function LanguageProvider({ children, initialLang }: { children: ReactNod
   //   覆盖用户已保存的选择。）
   useEffect(() => {
     try {
+      // 2026-11-26：地址里的 ?lang= 优先级最高（hreflang / 外部直达）
+      const q = new URLSearchParams(window.location.search).get("lang");
+      if (q && LANGUAGES.includes(q as Lang)) {
+        setLangState(q as Lang);
+        setIsReady(true);
+        return;
+      }
       const saved = localStorage.getItem("neuroaccess-language");
       if (saved && LANGUAGES.includes(saved as Lang)) {
         setLangState(saved as Lang);

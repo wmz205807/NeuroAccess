@@ -1,0 +1,26 @@
+{
+ "prefrontal_lobe": {
+  "page": "https://en.wikipedia.org/wiki/Prefrontal_cortex",
+  "file": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/Gray726-Brodman-prefrontal.svg/1280px-Gray726-Brodman-prefrontal.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ "parietal_lobe": {
+  "page": "https://en.wikipedia.org/wiki/Parietal_lobe",
+  "file": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Lobes_of_the_brain_NL.svg/1280px-Lobes_of_the_brain_NL.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ "temporal_lobe": {
+  "page": "https://en.wikipedia.org/wiki/Temporal_lobe",
+  "file": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Lobes_of_the_brain_NL.svg/1280px-Lobes_of_the_brain_NL.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ "amygdala": {
+  "page": "https://en.wikipedia.org/wiki/Amygdala",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/8/8b/Amyg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ "hippocampus": {
+  "page": "https://en.wikipedia.org/wiki/Hippocampus",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/2/2e/Gray739-emphasizing-hippocampus.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ "anterior_cingulate": {
+  "page": "https://en.wikipedia.org/wiki/Anterior_cingulate_cortex",
+  "file": "https://upload.wikimedia.org/wikipedia/commons/2/22/Gray727_anterior_cingulate_cortex.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ }
+}

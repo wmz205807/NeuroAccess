@@ -18,6 +18,7 @@ import {
   Star,
   RefreshCw,
 } from "lucide-react";
+import ScoringLogicButton from "@/components/ScoringLogicButton";
 import { addNotification } from "@/components/NotificationToast";
 import { useLang } from "@/lib/language-context";
 import { useAuth } from "@/lib/auth-context";
@@ -33,6 +34,7 @@ import {
   isFavorite,
   toggleFavorite,
   markDeleted,
+  fetchServerReport,
 } from "@/lib/reports-storage";
 
 
@@ -321,13 +323,12 @@ function buildReportHtml(report: StoredReport, lang: string, t: (key: string) =>
   </div>` : ""}
 
   <script>
-    // 自动触发打印对话框，打印后自动关闭窗口
+    // 自动触发打印对话框（用户可在打印对话框里选「另存为 PDF」）
+    // 2026-11-27 修复：原先 print() 之后 500ms 就 window.close()，
+    // 而 Chrome 的打印预览是异步的 ⇒ 预览窗口被提前关掉，用户看到"点了没反应"。
+    // 现在不再自动关闭，打印/另存为完成后由用户自行关闭该标签页。
     window.addEventListener('load', function() {
-      setTimeout(function() {
-        window.print();
-        // 打印对话框关闭后（或取消后）自动关闭窗口
-        setTimeout(function() { window.close(); }, 500);
-      }, 300);
+      setTimeout(function() { window.print(); }, 300);
     });
   <\/script>
 </body>
@@ -344,7 +345,6 @@ export default function ReportsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<StoredReport | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
-  const [showFormula, setShowFormula] = useState(false);
   const [filter, setFilter] = useState<ReportFilter>("all");
   const { lang, t } = useLang();
   const { user, loading } = useAuth();
@@ -352,15 +352,52 @@ export default function ReportsPage() {
 
   // 加载时从 localStorage 读取报告
   useEffect(() => {
-    if (!loading) {
-      setReports(loadReports());
+    // 2026-11-27：不再等 useAuth 的 loading（它若一直不结束，列表永远是空的）
+    {
+      // 2026-11-27：本地为空时不要覆盖服务端结果（否则永远显示 0 份）
+      const _local = loadReports();
+      if (_local.length) setReports(_local);
       try { setFavorites(getFavorites()); } catch {}
+      // 服务端收藏为真相源：拉到就覆盖本地缓存（跨设备一致）
+      {
+        const tk0 = typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") : null;
+        if (tk0) {
+          fetch("/api/favorites", { headers: { Authorization: `Bearer ${tk0}` } })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => {
+              if (j?.success && Array.isArray(j.ids)) { setFavorites(j.ids); saveFavorites(j.ids); }
+            })
+            .catch(() => {});
+        }
+      }
       // 与服务器对账：服务器为真相源，排除已删 id、丢弃本地残留（已删/过期快照）
       reconcileReportsWithServer().then((merged) => {
-        if (merged !== null) setReports(merged);
+        if (merged !== null && merged.length) { setReports(merged); return; }
+        // 2026-11-27：对账返回 null 或空数组时直接取服务端列表兜底，
+        // 否则新设备/新浏览器会一直显示「0 份报告」（数据库里明明有数据）。
+        const tk = typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") : null;
+        if (!tk) return;
+        fetch("/api/reports/list", { headers: { Authorization: `Bearer ${tk}` } })
+          .then((r) => r.json())
+          .then((j) => {
+            if (j?.success && Array.isArray(j.reports) && j.reports.length) setReports(j.reports);
+          })
+          .catch(() => {});
       });
     }
   }, [loading]);
+
+  // 2026-11-27：独立兜底 —— 直接拉服务端列表，不依赖对账逻辑
+  useEffect(() => {
+    const tk = typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") : null;
+    if (!tk) return;
+    fetch("/api/reports/list", { headers: { Authorization: `Bearer ${tk}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.success && Array.isArray(j.reports) && j.reports.length) setReports(j.reports);
+      })
+      .catch(() => {});
+  }, []);
 
   const toggleSelect = (id: string) => {
     setSelected((prev) =>
@@ -380,17 +417,56 @@ export default function ReportsPage() {
     setSelected(allSelected ? [] : filteredReports.map((r) => r.id));
   };
 
-  const handleExport = (report: StoredReport) => {
-    const html = buildReportHtml(report, lang, t);
+  const handleExport = async (report: StoredReport) => {
+    // 2026-11-27 修复：列表页拿到的 report 是轻量摘要（没有 bandpower / explanations），
+    // 直接拿它生成 PDF 会得到"只有文件名/日期/质量"的空壳。这里先开窗（保住用户手势，
+    // 避免被弹窗拦截），再拉完整报告，最后写入。
     const printWin = window.open("", "_blank", "width=1000,height=800,scrollbars=yes");
-    if (printWin) {
-      printWin.document.open();
-      printWin.document.write(html);
-      printWin.document.close();
-    } else {
+    if (!printWin) {
       // 弹窗被拦截，提示用户允许弹窗
       // 2026-10-15：原生 alert 会冻结整个页面、样式与站点脱节，改用应用内通知
       addNotification(t("popupBlocked"), "error");
+      return;
+    }
+    try {
+      printWin.document.write('<p style="font-family:-apple-system,sans-serif;padding:40px;color:#666">正在生成报告…</p>');
+    } catch {}
+    let full: StoredReport = report;
+    try {
+      const fetched = (await fetchServerReport(report.id)) as StoredReport | null;
+      if (fetched?.analysis) full = fetched;
+    } catch {}
+    const html = buildReportHtml(full, lang, t);
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+  };
+
+  // ── 收藏：服务端为真相源（2026-11-27 起）──────────────────
+  // 原来只写 localStorage，换设备/清缓存就丢。现在先本地乐观更新，
+  // 再打服务端；失败则回滚，保证不会出现"界面已收藏、服务器没有"。
+  const toggleFav = async (id: string) => {
+    const wasFav = favorites.includes(id);
+    const optimistic = wasFav ? favorites.filter((x) => x !== id) : [...favorites, id];
+    setFavorites(optimistic);
+    saveFavorites(optimistic);
+    try {
+      const tk = typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") : null;
+      if (!tk) return;
+      const r = await fetch("/api/favorites/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tk}` },
+        body: JSON.stringify({ id }),
+      });
+      const j = await r.json();
+      if (j?.success && Array.isArray(j.ids)) {
+        setFavorites(j.ids);
+        saveFavorites(j.ids);
+      } else if (!j?.success) {
+        setFavorites(wasFav ? [...optimistic, id] : optimistic.filter((x) => x !== id));
+      }
+    } catch {
+      // 网络失败：保持本地状态，下次进页面会与服务端对账
     }
   };
 
@@ -464,16 +540,17 @@ export default function ReportsPage() {
     >
       <section className="mx-auto max-w-6xl px-3 sm:px-5 py-4 sm:py-8 pb-[env(safe-area-inset-bottom,16px)]">
         {/* 标题栏 */}
-        <div className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-4 sm:mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t("reportsTitle")}</h1>
             <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{t("reportsSubtitle")}</p>
-            <div className="mt-2 flex items-baseline gap-2">
+            <div className="mt-2 flex items-baseline gap-2 whitespace-nowrap">
               <span className="text-4xl font-extrabold text-[var(--color-text)]">{reports.length}</span>
               <span className="text-sm text-[var(--color-text-secondary)]">{t("totalReports") || "总报告数"}</span>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <ScoringLogicButton />
             {selected.length === 2 ? (
               <button
                 onClick={handleCompare}
@@ -491,9 +568,6 @@ export default function ReportsPage() {
                 {t("compareReports")}
               </Link>
             )}
-            <button onClick={() => setShowFormula(true)} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]">
-              {t("scoringLogic")}
-            </button>
           </div>
         </div>
 
@@ -503,7 +577,7 @@ export default function ReportsPage() {
         <div className="flex items-center gap-2 mb-4 flex-wrap">
           <button
             onClick={() => setFilter("all")}
-            className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+            className={`min-h-[40px] rounded-full px-4 py-2 text-xs font-medium transition-colors sm:min-h-0 sm:py-1.5 ${
               filter === "all"
                 ? "bg-amber-500 text-white"
                 : "bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -513,7 +587,7 @@ export default function ReportsPage() {
           </button>
           <button
             onClick={() => setFilter("favorites")}
-            className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+            className={`min-h-[40px] rounded-full px-4 py-2 text-xs font-medium transition-colors sm:min-h-0 sm:py-1.5 ${
               filter === "favorites"
                 ? "bg-amber-500 text-white"
                 : "bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -536,6 +610,16 @@ export default function ReportsPage() {
                   const list = Array.from(next);
                   saveFavorites(list);
                   setFavorites(list);
+                  const tk = typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") : null;
+                  if (tk) {
+                    const toAdd = selected.filter((id) => !favorites.includes(id));
+                    const toDel = selected.filter((id) => favorites.includes(id));
+                    const calls = [
+                      ...toAdd.map((id) => fetch("/api/favorites/toggle", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tk}` }, body: JSON.stringify({ id }) })),
+                      ...toDel.map((id) => fetch("/api/favorites/toggle", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tk}` }, body: JSON.stringify({ id }) })),
+                    ];
+                    Promise.all(calls).catch(() => {});
+                  }
                 }}
                 className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 transition-colors"
                 title={t("batchFavorite") || "批量收藏"}
@@ -597,7 +681,13 @@ export default function ReportsPage() {
                   className="sm:grid grid-cols-[40px_1fr_140px_80px_100px_120px] gap-4 px-5 py-3.5 border-t border-[var(--color-border)] hover:bg-[var(--color-bg)]/50 transition-colors items-center"
                 >
                   {/* 移动端：卡片式布局 */}
-                  <div className="sm:hidden flex flex-col gap-2 w-full">
+                  <div
+                    className="sm:hidden flex flex-col gap-2 w-full"
+                    onClick={() => router.push(`/reports/${report.id}`)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") router.push(`/reports/${report.id}`); }}
+                  >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <input
@@ -605,7 +695,7 @@ export default function ReportsPage() {
                           checked={selected.includes(report.id)}
                           onChange={(e) => { e.stopPropagation(); toggleSelect(report.id); }}
                           onClick={(e) => e.stopPropagation()}
-                          className="h-4 w-4 cursor-pointer accent-[var(--color-primary)] flex-shrink-0"
+                          className="h-5 w-5 cursor-pointer accent-[var(--color-primary)] flex-shrink-0"
                         />
                         <FileText className="h-4 w-4 flex-shrink-0 text-[var(--color-text-secondary)]" />
                         <span className="truncate text-sm font-mono">{report.fileName}</span>
@@ -616,33 +706,29 @@ export default function ReportsPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pl-8">
-                      <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
-                        <Calendar className="h-3 w-3" />
-                        <span>{report.date}</span>
-                        <span>·</span>
-                        <span>{formatDuration(report.analysis, t)}</span>
+                    <div className="flex flex-col gap-1 pl-8">
+                      <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+                        <Calendar className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{report.date}</span>
+                        <span className="shrink-0">·</span>
+                        <span className="shrink-0">{formatDuration(report.analysis, t)}</span>
                       </div>
-                      <div className="flex items-center gap-0.5">
+                      <div className="flex items-center gap-1">
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const next = toggleFavorite(report.id);
-                            setFavorites((prev) => next ? [...prev, report.id] : prev.filter((x) => x !== report.id));
-                          }}
-                          className={`rounded-lg p-1.5 transition-colors ${favorites.includes(report.id) ? "text-amber-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-amber-500"}`}
-                          title="Favorite"
+                          onClick={(e) => { e.stopPropagation(); void toggleFav(report.id); }}
+                          className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors ${favorites.includes(report.id) ? "text-amber-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-amber-500"}`}
+                          title={t("favorites")} aria-label={t("favorites")}
                         >
-                          <Star className={`h-3.5 w-3.5 ${favorites.includes(report.id) ? "fill-current" : ""}`} />
+                          <Star className={`h-[18px] w-[18px] ${favorites.includes(report.id) ? "fill-current" : ""}`} />
                         </button>
-                        <Link href={`/reports/${report.id}`} onClick={(e) => e.stopPropagation()} className="rounded-lg p-1.5 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("viewDetail")}>
-                          <Eye className="h-3.5 w-3.5" />
-                        </Link>
-                        <button onClick={(e) => { e.stopPropagation(); handleExport(report); }} className="rounded-lg p-1.5 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("exportPdf")}>
-                          <Download className="h-3.5 w-3.5" />
+                        <button type="button" onClick={(e) => { e.stopPropagation(); router.push(`/reports/${report.id}`); }} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("viewDetail")} aria-label={t("viewDetail")}>
+                          <Eye className="h-[18px] w-[18px]" />
                         </button>
-                        <button onClick={(e) => { e.stopPropagation(); handleDelete(report); }} className="rounded-lg p-1.5 text-[var(--color-text-secondary)] transition-colors hover:bg-red-50 hover:text-red-500 dark:text-red-400" title={t("delete")}>
-                          <Trash2 className="h-3.5 w-3.5" />
+                        <button onClick={(e) => { e.stopPropagation(); handleExport(report); }} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("exportPdf")} aria-label={t("exportPdf")}>
+                          <Download className="h-[18px] w-[18px]" />
+                        </button>
+                        <button onClick={(e) => { e.stopPropagation(); handleDelete(report); }} className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:bg-red-50 hover:text-red-500 dark:text-red-400" title={t("delete")} aria-label={t("delete")}>
+                          <Trash2 className="h-[18px] w-[18px]" />
                         </button>
                       </div>
                     </div>
@@ -675,23 +761,19 @@ export default function ReportsPage() {
                   </div>
                   <div className="flex items-center justify-end gap-1">
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const next = toggleFavorite(report.id);
-                        setFavorites((prev) => next ? [...prev, report.id] : prev.filter((x) => x !== report.id));
-                      }}
+                      onClick={(e) => { e.stopPropagation(); void toggleFav(report.id); }}
                       className={`rounded-lg p-2 transition-colors ${favorites.includes(report.id) ? "text-amber-500" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg)] hover:text-amber-500"}`}
-                      title="Favorite"
+                      title={t("favorites")} aria-label={t("favorites")}
                     >
                       <Star className={`h-4 w-4 ${favorites.includes(report.id) ? "fill-current" : ""}`} />
                     </button>
-                    <Link href={`/reports/${report.id}`} onClick={(e) => e.stopPropagation()} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] inline-flex" title={t("viewDetail")}>
+                    <Link href={`/reports/${report.id}`} onClick={(e) => e.stopPropagation()} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)] inline-flex" title={t("viewDetail")} aria-label={t("viewDetail")}>
                       <Eye className="h-4 w-4" />
                     </Link>
-                    <button onClick={(e) => { e.stopPropagation(); handleExport(report); }} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("exportPdf")}>
+                    <button onClick={(e) => { e.stopPropagation(); handleExport(report); }} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]" title={t("exportPdf")} aria-label={t("exportPdf")}>
                       <Download className="h-4 w-4" />
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); handleDelete(report); }} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-red-50 hover:text-red-500 dark:text-red-400" title={t("delete")}>
+                    <button onClick={(e) => { e.stopPropagation(); handleDelete(report); }} className="rounded-lg p-2 text-[var(--color-text-secondary)] transition-colors hover:bg-red-50 hover:text-red-500 dark:text-red-400" title={t("delete")} aria-label={t("delete")}>
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
@@ -809,47 +891,7 @@ export default function ReportsPage() {
         )}
       </AnimatePresence>
 
-      {/* Scoring Formula Modal */}
-      <AnimatePresence>
-        {showFormula && (
-          <motion.div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowFormula(false)}
-          >
-            <motion.div
-              className="mx-4 w-full max-w-lg rounded-2xl bg-[var(--color-surface)] p-6 shadow-2xl"
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="mb-4 text-lg font-bold text-[var(--color-text)]">{t("scoringLogic")}</h3>
-              <div className="space-y-3 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-                <p className="font-mono text-[var(--color-text)]">{t("scoringFormulaDesc")}</p>
-                <p>{t("scoringNoiseDesc")}</p>
-                <p>{t("scoringArtifactDesc")}</p>
-                <p className="font-semibold text-[var(--color-text)]">{t("scoringRangeTitle")}</p>
-                <ul className="list-inside list-disc space-y-1">
-                  <li>{t("scoringRangeExcellent")}</li>
-                  <li>{t("scoringRangeGood")}</li>
-                  <li>{t("scoringRangeFair")}</li>
-                  <li>{t("scoringRangePoor")}</li>
-                  <li>{t("scoringRangeBad")}</li>
-                </ul>
-              </div>
-              <button
-                onClick={() => setShowFormula(false)}
-                className="mt-5 w-full rounded-xl border border-[var(--color-border)] px-4 py-2.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-bg)]"
-              >
-                {t("close")}
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </motion.div>
   );
 }
+

@@ -118,11 +118,21 @@ def init_db():
             quality REAL NOT NULL DEFAULT 0,
             language TEXT DEFAULT 'zh',
             data TEXT NOT NULL,
+            analysis_id TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
         """
     )
+    # 2026-12-01：analysis_id 用于 /api/analysis/explanations 的归属校验（旧库补列）
+    try:
+        conn.execute("ALTER TABLE reports ADD COLUMN analysis_id TEXT")
+    except Exception:
+        pass
+    try:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_analysis_id ON reports(analysis_id)")
+    except Exception:
+        pass
     # 删除墓碑：报告一旦删除即永久记录，服务器拒绝再次保存/恢复，跨设备生效
     conn.execute(
         """
@@ -131,6 +141,17 @@ def init_db():
             user_id INTEGER NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (report_id, user_id)
+        )
+        """
+    )
+    # 2026-11-27：收藏改为服务端持久化（原来只存 localStorage，换设备/清缓存即丢）
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS report_favorites (
+            user_id INTEGER NOT NULL,
+            report_id TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, report_id)
         )
         """
     )
@@ -299,7 +320,7 @@ def create_user(username: str, email: str, password: str) -> Dict[str, Any]:
     if _re.search(r"\s{2,}", username):
         raise ValueError("Username cannot contain consecutive spaces")
     if len(password) < 6:
-        raise ValueError("Password must be at least 6 characters")
+        raise ValueError("密码至少 6 个字符")
     if "@" not in email or "." not in email:
         raise ValueError("Invalid email address")
 
@@ -365,14 +386,21 @@ def authenticate_user(username_or_email: str, password: str) -> Optional[Dict[st
 
         # Check if account is locked
         locked_until = row["locked_until"]
+        # 2026-11-27 修复：sqlite3.Row 是只读的，原来这里写 row["login_attempts"] = 0
+        # 会抛 TypeError → 任何「曾经被锁定、锁已过期」的账号，输错一次密码就返回
+        # 500 Internal Server Error（线上实测），用户看到的是"服务异常"而不是"密码错误"。
+        # 改用局部变量承载解锁后的计数。
+        attempts_now = int(row["login_attempts"] or 0)
         if locked_until:
-            locked_dt = datetime.fromisoformat(locked_until)
+            try:
+                locked_dt = datetime.fromisoformat(locked_until)
+            except Exception:
+                locked_dt = now - timedelta(seconds=1)
             if locked_dt > now:
                 remaining = int((locked_dt - now).total_seconds())
                 conn.close()
                 raise PermissionError(
-                    f"Account temporarily locked due to too many failed attempts. "
-                    f"Please try again in {remaining} seconds."
+                    f"登录失败次数过多，账号已临时锁定，请在 {remaining} 秒后重试"
                 )
             # Lock period expired, clear lock and reset attempts
             conn.execute(
@@ -380,12 +408,12 @@ def authenticate_user(username_or_email: str, password: str) -> Optional[Dict[st
                 (row["id"],),
             )
             conn.commit()
-            row["login_attempts"] = 0
+            attempts_now = 0
 
         # Verify password
         if not verify_password(password, row["password_hash"]):
             # Increment failed attempts
-            attempts = (row["login_attempts"] or 0) + 1
+            attempts = attempts_now + 1
             if attempts >= MAX_ATTEMPTS:
                 lock_time = now + timedelta(minutes=LOCK_MINUTES)
                 conn.execute(
@@ -395,8 +423,7 @@ def authenticate_user(username_or_email: str, password: str) -> Optional[Dict[st
                 conn.commit()
                 conn.close()
                 raise PermissionError(
-                    f"Account locked for {LOCK_MINUTES} minutes due to {MAX_ATTEMPTS} "
-                    f"consecutive failed login attempts."
+                    f"连续 {MAX_ATTEMPTS} 次密码错误，账号已锁定 {LOCK_MINUTES} 分钟"
                 )
             else:
                 conn.execute(
@@ -407,7 +434,7 @@ def authenticate_user(username_or_email: str, password: str) -> Optional[Dict[st
             return None
 
         # Successful login — reset attempts
-        if row["login_attempts"]:
+        if attempts_now:
             conn.execute(
                 "UPDATE users SET login_attempts = 0, locked_until = NULL WHERE id = ?",
                 (row["id"],),
@@ -556,7 +583,7 @@ def verify_verification_code(user_id: Optional[int] = None, email: Optional[str]
 def update_password(user_id: int, new_password: str) -> bool:
     """Update user password. Returns True on success."""
     if len(new_password) < 6:
-        raise ValueError("Password must be at least 6 characters")
+        raise ValueError("密码至少 6 个字符")
     conn = get_db()
     try:
         cursor = conn.execute(
@@ -661,7 +688,7 @@ def create_user_with_phone(username: str, phone: str, password: str) -> Dict[str
     if not _is_valid_phone(phone):
         raise ValueError("Invalid phone number format")
     if len(password) < 6:
-        raise ValueError("Password must be at least 6 characters")
+        raise ValueError("密码至少 6 个字符")
 
     conn = get_db()
     try:

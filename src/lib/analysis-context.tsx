@@ -25,7 +25,11 @@ export interface FileJob {
 
 // ── safeJsonFetch ───────────────────────────────────────────────────
 const API_BASE = "";
-const ANALYZE_TIMEOUT = 300_000;   // 300s for /analyze (匹配 Nginx 超时，大文件如3MB+ 19ch需要)
+const ANALYZE_TIMEOUT = 300_000;   // 传输总超时（含慢速上传，跨境上传 3MB 可能要 2 分钟）
+// 2026-12-05：用户明确要求「分析超过 1 分钟就是不正常，要直接停止并报错」。
+// 上传字节发完之后开始计时，60s 内没拿到结果就主动中止并显示错误，
+// 而不是干等 300s 的传输超时。
+const ANALYZE_WATCHDOG = 60_000;
 const EXPLAIN_TIMEOUT = 180_000;  // 180s for /explain (AI may be slow)
 
 // Lazy cache key to avoid SSR access to sessionStorage
@@ -70,12 +74,17 @@ async function safeJsonFetch(url: string, timeoutMs: number, options: RequestIni
       const msg = data?.message || data?.error || data?.detail || `HTTP ${res.status}`;
       // 凭证过期 (HTTP 401) → 自动跳转登录页
       if (res.status === 401) {
+        // 2026-11-26：只有「本来有 token」才说明是登录过期；
+        // 游客没有 token，401 属正常（接口需要账号），不能把人踢去登录页。
+        const hadToken = typeof window !== "undefined" && !!localStorage.getItem("neuroaccess-token");
         try {
-          localStorage.removeItem("neuroaccess-token");
           sessionStorage.removeItem(getFilesCacheKey());
-          window.dispatchEvent(new CustomEvent("neuroaccess-token-expired"));
+          if (hadToken) {
+            localStorage.removeItem("neuroaccess-token");
+            window.dispatchEvent(new CustomEvent("neuroaccess-token-expired"));
+          }
         } catch {}
-        if (typeof window !== "undefined") window.location.href = "/login";
+        if (hadToken && typeof window !== "undefined") window.location.href = "/login";
       }
       throw new Error(String(msg));
     }
@@ -116,8 +125,22 @@ function xhrAnalyze(
       }
     };
     // 字节发完 → 服务器开始处理，UI 可从「上传」切到「分析」
-    xhr.upload.onload = () => onUpload(100);
+    let analyzeTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearAnalyzeTimer = () => {
+      if (analyzeTimer) { clearTimeout(analyzeTimer); analyzeTimer = null; }
+    };
+    xhr.upload.onload = () => {
+      onUpload(100);
+      clearAnalyzeTimer();
+      analyzeTimer = setTimeout(() => {
+        analyzeTimer = null;
+        // 先给用户明确报错，再掐断连接（abort 触发的 onerror 不会覆盖已 reject 的 Promise）
+        reject(new Error(tx("analysisTimedOut")));
+        try { xhr.abort(); } catch {}
+      }, ANALYZE_WATCHDOG);
+    };
     xhr.onload = () => {
+      clearAnalyzeTimer();
       let data: any = null;
       try {
         data = JSON.parse(xhr.responseText || "{}");
@@ -126,12 +149,15 @@ function xhrAnalyze(
         return;
       }
       if (xhr.status === 401) {
+        const hadToken2 = typeof window !== "undefined" && !!localStorage.getItem("neuroaccess-token");
         try {
-          localStorage.removeItem("neuroaccess-token");
           sessionStorage.removeItem(getFilesCacheKey());
-          window.dispatchEvent(new CustomEvent("neuroaccess-token-expired"));
+          if (hadToken2) {
+            localStorage.removeItem("neuroaccess-token");
+            window.dispatchEvent(new CustomEvent("neuroaccess-token-expired"));
+          }
         } catch {}
-        if (typeof window !== "undefined") window.location.href = "/login";
+        if (hadToken2 && typeof window !== "undefined") window.location.href = "/login";
       }
       if (xhr.status < 200 || xhr.status >= 300 || data?.success === false) {
         reject(new Error(String(data?.message || data?.error || data?.detail || `HTTP ${xhr.status}`)));
@@ -139,8 +165,8 @@ function xhrAnalyze(
       }
       resolve(data);
     };
-    xhr.onerror = () => reject(new Error("Network error"));
-    xhr.ontimeout = () => reject(new Error(tx("requestTimedOut")));
+    xhr.onerror = () => { clearAnalyzeTimer(); reject(new Error("Network error")); };
+    xhr.ontimeout = () => { clearAnalyzeTimer(); reject(new Error(tx("requestTimedOut"))); };
     xhr.send(formData);
   });
 }
@@ -608,6 +634,10 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
 
           } catch (err: any) {
             if (runIdRef.current !== myRunId) return;
+            // 后端 60s 超时返回英文文案 → 换成当前语言的明确提示
+            if (/timed out/i.test(String(err?.message || ""))) {
+              err = new Error(t("analysisTimedOut"));
+            }
             console.error("Analyze failed:", item.name, err);
             setFiles((prev) => {
               if (runIdRef.current !== myRunId) return prev;

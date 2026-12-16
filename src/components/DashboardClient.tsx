@@ -552,7 +552,7 @@ function DashboardInner() {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.22, 0.8, 0.22, 1] }}
-      className="mx-auto max-w-5xl space-y-4 sm:space-y-6 px-3 sm:px-6 py-4 sm:py-8 pb-[env(safe-area-inset-bottom,16px)]"
+      className="mx-auto max-w-5xl space-y-5 sm:space-y-6 px-3 sm:px-6 py-4 sm:py-8 pb-[env(safe-area-inset-bottom,16px)]"
     >
       {/* 2026-10-16：游客落地区删除后，首页**一个 h1 都没有了** —— 对 SEO 与读屏
           都是缺陷。这里补一个**视觉隐藏**的 h1：语义上有标题，外观完全不变。 */}
@@ -562,9 +562,9 @@ function DashboardInner() {
           原来的条件是 `!isGuest`，理由是「游客已有 Hero，不重复」；
           但游客落地区（含 Hero）整页删除后，游客首页就只剩一个上传框、一句说明都没有。
           现在两条路径都展示这段定位说明，游客第一次进来也能知道这是干什么的。 */}
-      <div className="rounded-2xl bg-gradient-to-r from-blue-50/80 to-cyan-50/80 dark:from-blue-950/30 dark:to-cyan-950/30 border border-blue-200/50 dark:border-blue-800/30 p-5 text-sm leading-relaxed text-[var(--color-text)]">
+      <div className="rounded-2xl bg-gradient-to-r from-blue-50/80 to-cyan-50/80 dark:from-blue-950/30 dark:to-cyan-950/30 border border-blue-200/50 dark:border-blue-800/30 p-4 text-[12.5px] leading-[1.65] text-[var(--color-text)] sm:p-5 sm:text-sm sm:leading-relaxed">
         {t("siteIntro")}
-        <span className="mt-2 block font-semibold text-blue-600 dark:text-blue-400 text-sm">{t("freePlatform")}</span>
+        <span className="mt-2 block font-semibold text-blue-600 dark:text-blue-400 text-[12.5px] sm:text-sm">{t("freePlatform")}</span>
       </div>
 
       {/* 游客配额标注（2026-10-18 用户要求）—— 常驻显示上限与剩余次数 */}
@@ -624,12 +624,12 @@ function DashboardInner() {
             </div>
           ) : (
           <label
-            className="rounded-3xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-10 text-center shadow-sm transition-colors hover:border-[var(--color-text-secondary)] active:border-[var(--color-primary)] cursor-pointer min-h-[160px] flex flex-col items-center justify-center w-full"
+            className="rounded-3xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-10 text-center shadow-sm transition-colors hover:border-[var(--color-text-secondary)] active:border-[var(--color-primary)] cursor-pointer min-h-[138px] sm:min-h-[160px] flex flex-col items-center justify-center w-full"
             onDragOver={(e) => { e.preventDefault(); }}
             onDrop={(e) => { e.preventDefault(); handleFileSelect(e.dataTransfer.files); }}
           >
-            <UploadCloud className="mx-auto mb-2 sm:mb-4 h-6 w-6 sm:h-10 sm:w-10 text-[var(--color-text-secondary)]" />
-            <span className="block text-xs sm:text-base font-medium text-[var(--color-text)]">{t("dragOrClick")}</span>
+            <UploadCloud className="mx-auto mb-1.5 h-5 w-5 sm:mb-4 sm:h-10 sm:w-10 text-[var(--color-text-secondary)]" />
+            <span className="block text-[13px] sm:text-base font-medium text-[var(--color-text)]">{t("dragOrClick")}</span>
             <span className="mt-1 block text-[11px] sm:text-sm text-[var(--color-text-secondary)]">{t("supportedFormats")}</span>
             <input
               type="file"
@@ -751,7 +751,7 @@ function DashboardInner() {
 
       {/* AI Status Bar — 永远绿色，不管AI是否在线（分析用模板兜底，不影响功能） */}
       {aiStatus && aiStatus.online && (
-        <div className="flex items-center justify-center gap-1.5 py-2 text-xs border-t border-[var(--color-border)] mt-4">
+        <div className="flex items-center justify-center gap-1.5 py-1 text-[11px] mt-2 sm:py-2 sm:text-xs sm:border-t sm:border-[var(--color-border)] sm:mt-4">
           <CheckCircle2 className="w-3.5 h-3.5 text-green-500 dark:text-green-400" />
           <span className="font-medium text-green-700 dark:text-green-400">{t("aiModelLabel")}</span>
         </div>

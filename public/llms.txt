@@ -1,0 +1,28 @@
+# NeuroAccess
+
+> 免费、非营利的 EEG（脑电）科普与教学平台。上传 EDF 文件即可获得可读的脑电分析报告。
+> Free, non-profit EEG literacy platform: upload an EDF file and get a plain-language analysis report.
+> 教育用途，不构成医疗诊断。Educational use only; not a medical device.
+
+## 核心能力 / Core capabilities
+- EDF 上传与信号质量评分（SNR、通道一致性、频谱特征、伪迹、完整性、漂移）
+- 波形查看与导出（PNG / PDF）、报告对比
+- EEG 知识库、真实公开数据集案例库（CHB-MIT、OpenNeuro ds004504）、EEG 模拟器
+- 多语言：中文、English、Español、Deutsch、日本語
+
+## 主要页面 / Key pages
+- 首页与工作台：https://neuroaccess.cloud/
+- 知识库：https://neuroaccess.cloud/guide
+- 案例库：https://neuroaccess.cloud/cases
+- EEG 模拟器：https://neuroaccess.cloud/eeg-simulator
+- 隐私政策：https://neuroaccess.cloud/privacy
+- 服务条款：https://neuroaccess.cloud/terms
+- 免责声明：https://neuroaccess.cloud/disclaimer
+
+## 使用限制 / Limits
+- 游客可免费分析 3 个文件；注册用户不受该限制
+- 同一网络每天最多 8 次游客分析
+- 上传的 EDF 仅用于本次分析，处理完即删除；不会长期保存
+
+## 引用说明 / Citation
+引用本站内容请注明来源：NeuroAccess — https://neuroaccess.cloud

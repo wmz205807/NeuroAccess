@@ -152,13 +152,13 @@ export default function RegisterForm({ lang }: RegisterFormProps) {
   };
 
   return (
-    <motion.div className="min-h-full lg:min-h-[calc(100dvh-9rem)] flex items-center justify-center bg-[var(--color-bg)] relative z-10 pb-16" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease: [0.22, 0.8, 0.22, 1] }}>
-      <div className="absolute top-4 right-4 z-20"><AuthSettingsBar /></div>
+    <motion.div className="h-full overflow-y-auto overscroll-contain flex flex-col lg:min-h-[calc(100dvh-9rem)] bg-[var(--color-bg)] relative z-10 pb-16" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease: [0.22, 0.8, 0.22, 1] }}>
+      <div className="absolute top-4 right-4 z-20 hidden sm:block"><AuthSettingsBar /></div>
       {/* 2026-11-05：桌面端双栏（与登录页一致）—— 左品牌/介绍，右注册表单；移动端单列 */}
-      <div className="w-full max-w-6xl mx-auto px-4 py-10 sm:px-6 lg:px-10 lg:py-14 flex items-center justify-center gap-10 lg:gap-16">
+      <div className="w-full max-w-6xl mx-auto my-auto px-4 py-10 sm:px-6 lg:px-10 lg:py-14 flex items-center justify-center gap-10 lg:gap-16">
 
         <aside className="hidden lg:flex flex-1 flex-col justify-center max-w-md">
-          <img src="/neuroaccess-logo.png" alt="NeuroAccess" width={72} height={72} className="w-[72px] h-[72px] rounded-2xl object-cover mb-6" />
+          <img src="/neuroaccess-logo.png?v=5" alt="NeuroAccess" width={72} height={72} className="w-[72px] h-[72px] rounded-2xl object-cover mb-6" />
           <h1 className="text-4xl font-bold tracking-tight text-[var(--color-text)]">NeuroAccess</h1>
           <p className="mt-5 text-sm leading-7 text-[var(--color-text-secondary)]">{tf("siteIntro", "")}</p>
           <p className="mt-4 inline-flex w-fit items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-primary)]">
@@ -190,7 +190,7 @@ export default function RegisterForm({ lang }: RegisterFormProps) {
           <span className="mt-2 block font-semibold text-blue-600 dark:text-blue-400 text-[11px]">{tf("freePlatform", "")}</span>
         </div>
         <div className="text-center mb-8">
-          <img src="/neuroaccess-logo.png" alt="NeuroAccess" width={48} height={48} className="w-12 h-12 rounded-xl mx-auto mb-3 object-cover lg:hidden" />
+          <img src="/neuroaccess-logo.png?v=5" alt="NeuroAccess" width={48} height={48} className="w-12 h-12 rounded-xl mx-auto mb-3 object-cover lg:hidden" />
           <h1 className="text-2xl font-bold text-[var(--color-text)] lg:hidden">NeuroAccess</h1>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">{tf("register", "Register")}</p>
         </div>

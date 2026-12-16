@@ -7,7 +7,9 @@ import { useAppEvents } from "@/lib/app-events";
 // 立即预加载 IntroAnimation，减少首次加载卡顿
 const IntroAnimation = nextDynamic(() => import("@/components/IntroAnimation"), {
   ssr: false,
-  loading: () => <div className="fixed inset-0 z-[100] bg-[#0a0e1a]" />,
+  // 2026-12-05：占位层原来写死深色（bg-[#0a0e1a]）。浅色主题下开场 chunk 加载的那 1~2 秒
+  // 会是一块纯黑屏（实测亮度 14/255），用户要求去掉。改为跟随主题背景变量。
+  loading: () => <div className="fixed inset-0 z-[100] bg-[var(--color-bg)]" />,
 });
 
 /**

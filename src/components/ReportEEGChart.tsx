@@ -18,15 +18,20 @@ function computeTotalPages(analysis: any): number {
   const wp = analysis?.waveform_preview;
   const chs = wp?.channels || {};
   const names = Object.keys(chs);
-  if (!names.length) return 1;
-  const npts = chs[names[0]]?.length || 0;
+  const npts = names.length ? (chs[names[0]]?.length || 0) : 0;
   const times = wp?.times || [];
   const durFromWp = parseFloat(wp?.duration_seconds || 0) || 0;
+  // 2026-12-04：light 模式下 channels 为空（/api/reports/get 只下发 duration_seconds），
+  // 原来这里 `if (!names.length) return 1` ⇒ 时间翻页控件消失，用户永远只能看前 10 秒。
+  const durFromAnalysis = parseFloat((analysis as any)?.recording_duration_seconds || 0) || 0;
   let fs = parseFloat(wp?.sampling_rate || 128) || 128;
   if (times.length > 1 && times[1] - times[0] > 0 && times[1] - times[0] < 1) fs = 1 / (times[1] - times[0]);
   const dur = durFromWp > 0
     ? durFromWp
-    : (times.length > 1 ? Math.max(times[times.length - 1] - times[0], 1e-9) : Math.max(npts / fs, 1e-9));
+    : durFromAnalysis > 0
+      ? durFromAnalysis
+      : (times.length > 1 ? Math.max(times[times.length - 1] - times[0], 1e-9) : Math.max(npts / fs, 1e-9));
+  if (!(dur > 0)) return 1;
   const pageSeconds = dur <= 30 ? dur : 10;
   return Math.max(1, Math.ceil(dur / pageSeconds));
 }
@@ -103,8 +108,11 @@ export default function ReportEEGChart({ reportFileName, analysis, id }: ReportE
         assignUrl(localSvg ? svgToDataUrl(localSvg) : null);
       };
       try {
+        // 2026-12-01：波形接口已加归属校验，前端必须带登录令牌
+        const _waveToken = typeof window !== "undefined" ? (localStorage.getItem("neuroaccess-token") || "") : "";
         const resp = await fetch(
-          `/api/waveform-data?rid=${encodeURIComponent(reportId)}&page=${currentPage}&ch0=${chPage * CH_PER_PAGE}&nch=${CH_PER_PAGE}`
+          `/api/waveform-data?rid=${encodeURIComponent(reportId)}&page=${currentPage}&ch0=${chPage * CH_PER_PAGE}&nch=${CH_PER_PAGE}`,
+          _waveToken ? { headers: { Authorization: `Bearer ${_waveToken}` } } : undefined
         );
         const j = await resp.json();
         if (!cancelled) {
@@ -268,7 +276,7 @@ export default function ReportEEGChart({ reportFileName, analysis, id }: ReportE
             {/* 2026-10-18：**整图自适应放下，不要滚动**（用户原话：「上下宽度必须通过平移滑动
                 才能看到下面的」= 不想要这个）。宽高同时约束在容器内，保持比例整体缩放，
                 63 通道也能一屏看全。缩放/平移按钮仍可放大细看。 */}
-            <img ref={imgRef} src={imageUrl} alt="EEG Waveform" draggable={false} className="block h-auto select-none mx-auto"
+            <img ref={imgRef} src={imageUrl} alt={t("waveformPreviewAlt") || "EEG Waveform"} draggable={false} className="block h-auto select-none mx-auto"
                  style={{ transform: `translate(${panX}px, ${panY}px) scale(${scale})`, transformOrigin: "0 0", width: "auto", height: "auto", maxWidth: "100%", maxHeight: "72vh", objectFit: "contain" }} />
           </div>
         ) : (
@@ -276,47 +284,61 @@ export default function ReportEEGChart({ reportFileName, analysis, id }: ReportE
             <Waves className="h-8 w-8 mr-2 opacity-50" />{t("noEegData")}
           </div>
         )}
-        {/* 2026-10-19：按通道分页，每屏 10 条（原 20 条仍显拥挤）。用按钮翻页（不走滚动）。 */}
-        {nTotal > CH_PER_PAGE && (
-          <div className="flex items-center justify-center gap-3 px-5 py-2 border-t border-[var(--color-border)]">
-            <button
-              onClick={() => { setChPage(p => Math.max(0, p - 1)); setPanX(0); setPanY(0); setScale(1); }}
-              disabled={chPage <= 0}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
-            >
-              <ChevronLeft size={14} />{t("prevPage")}
-            </button>
-            <span className="text-xs text-[var(--color-text-secondary)] font-mono">
-              {chPage * CH_PER_PAGE + 1}–{Math.min(nTotal, (chPage + 1) * CH_PER_PAGE)} / {nTotal}
-            </span>
-            <button
-              onClick={() => { setChPage(p => Math.min(Math.ceil(nTotal / CH_PER_PAGE) - 1, p + 1)); setPanX(0); setPanY(0); setScale(1); }}
-              disabled={chPage >= Math.ceil(nTotal / CH_PER_PAGE) - 1}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
-            >
-              {t("nextPage")}<ChevronRight size={14} />
-            </button>
-          </div>
-        )}
-        {canPaginate && (
-          <div className="flex items-center justify-center gap-3 px-5 py-3 border-t border-[var(--color-border)]">
-            <button
-              onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
-              disabled={currentPage <= 0}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
-            >
-              <ChevronLeft size={14} />{t("prevPage")}
-            </button>
-            <span className="text-xs text-[var(--color-text-secondary)] font-mono">
-              {currentPage + 1} / {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
-              disabled={currentPage >= totalPages - 1}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
-            >
-              {t("nextPage")}<ChevronRight size={14} />
-            </button>
+        {/* 2026-12-05：通道分页 + 时间分页合并到同一个 footer，各带「通道 / 时间」标签。
+            之前两组控件长得一模一样又没有标签，用户看到「为啥会有两个」。 */}
+        {(nTotal > CH_PER_PAGE || canPaginate) && (
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-5 py-2.5 border-t border-[var(--color-border)]">
+            {nTotal > CH_PER_PAGE && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-secondary)] opacity-70">
+                  {t("waveChannels")}
+                </span>
+                <button
+                  onClick={() => { setChPage(p => Math.max(0, p - 1)); setPanX(0); setPanY(0); setScale(1); }}
+                  disabled={chPage <= 0}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
+                >
+                  <ChevronLeft size={14} />{t("prevPage")}
+                </button>
+                <span className="text-xs text-[var(--color-text-secondary)] font-mono">
+                  {chPage * CH_PER_PAGE + 1}–{Math.min(nTotal, (chPage + 1) * CH_PER_PAGE)} / {nTotal}
+                </span>
+                <button
+                  onClick={() => { setChPage(p => Math.min(Math.ceil(nTotal / CH_PER_PAGE) - 1, p + 1)); setPanX(0); setPanY(0); setScale(1); }}
+                  disabled={chPage >= Math.ceil(nTotal / CH_PER_PAGE) - 1}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
+                >
+                  {t("nextPage")}<ChevronRight size={14} />
+                </button>
+              </div>
+            )}
+            {nTotal > CH_PER_PAGE && canPaginate && (
+              <span aria-hidden className="hidden sm:block w-px h-4 bg-[var(--color-border)]" />
+            )}
+            {canPaginate && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-secondary)] opacity-70">
+                  {t("waveTime")}
+                </span>
+                <button
+                  onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
+                  disabled={currentPage <= 0}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
+                >
+                  <ChevronLeft size={14} />{t("prevPage")}
+                </button>
+                <span className="text-xs text-[var(--color-text-secondary)] font-mono">
+                  {currentPage + 1} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
+                  disabled={currentPage >= totalPages - 1}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-[var(--color-text-secondary)] hover:bg-[var(--color-hover-bg)]"
+                >
+                  {t("nextPage")}<ChevronRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

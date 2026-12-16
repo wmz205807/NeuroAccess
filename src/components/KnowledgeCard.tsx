@@ -7,12 +7,13 @@ import { useLang } from "@/lib/language-context";
 
 export interface KnowledgeCardData {
   id: string;
-  category: "brainwaves" | "technical" | "artifacts" | "special";
+  category: "brainwaves" | "technical" | "artifacts" | "special" | "basics" | "brainRegions";
   icon: string; // 希腊字母或字符
   iconColor: string;
   title: string;
   frequency?: string;
   description: string;
+  functions?: string;
   details: {
     what: string;
     why: string;
@@ -89,6 +90,9 @@ export default function KnowledgeCard({ card }: { card: KnowledgeCardData }) {
               <p className="text-sm leading-relaxed text-[var(--color-text)]/80">{card.description}</p>
 
               <div className="space-y-3">
+                {card.functions && (
+                  <DetailBlock label={t("mainFunctions")} text={card.functions} />
+                )}
                 <DetailBlock label={t("whatItIs")} text={card.details.what} />
                 <DetailBlock label={t("whyItMatters")} text={card.details.why} />
                 {card.details.ranges && (

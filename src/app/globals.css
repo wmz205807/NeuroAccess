@@ -154,6 +154,15 @@ html {
   color-scheme: light;
 }
 
+/* 2026-11-21：移动端关闭全局平滑滚动。
+   人机验证成功后页面会重新定位，平滑滚动在手机上表现为「慢慢滑到顶部」，
+   用户反馈很慢。桌面保持平滑，移动端改为瞬时。 */
+@media (max-width: 1023px) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   /* 纯色底 —— 2026-10-07 按用户要求去掉 88px 网格底纹。
      背景色由 <body className="bg-[var(--color-bg)]"> 与这里共同保证。 */
@@ -495,3 +504,25 @@ html {
   .code-boxes { gap: .35rem; }
   .code-boxes > input { width: 2.6rem; height: 2.6rem; font-size: 1rem; }
 }
+
+/* 2026-11-20 移动端：极窄屏压缩验证码格子，避免 6 格超出 */
+@media (max-width: 380px) {
+  .code-boxes { gap: .28rem; }
+  .code-boxes > input { width: 2.35rem; height: 2.6rem; font-size: 1rem; }
+}
+
+/* 2026-11-20：iOS/Chrome 自动填充时也要把 label 浮起（用户反馈密码框标签压住圆点） */
+.ff > input:-webkit-autofill + label,
+.ff > input:autofill + label,
+.ff--filled > input + label {
+  top: 0.55rem;
+  transform: none;
+  font-size: 11px;
+  letter-spacing: .02em;
+}
+
+
+/* 案例详情入场：轻微上移 + 淡入（尊重减少动效设置） */
+.na-enter { animation: naEnter .32s cubic-bezier(.22,.8,.22,1) both; }
+@keyframes naEnter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .na-enter { animation: none; } }

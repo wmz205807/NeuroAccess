@@ -83,8 +83,13 @@ def call_openrouter(prompt: str, timeout: int = 30, max_tokens: int = 400) -> Di
             if "input length" in body.lower() or "too long" in body.lower():
                 return {"success": False, "error": "AI input exceeded model context limit; using template explanation."}
             return {"success": False, "error": f"OpenRouter failed (HTTP {resp.status_code})."}
-        text = str(resp.json().get("choices", [{}])[0].get("message", {}).get("content", "")).strip()
-        if not text:
+        _content = resp.json().get("choices", [{}])[0].get("message", {}).get("content")
+        # 2026-11-25：推理模型被误开推理时 content 会是 null，
+        # 旧代码 str(None) 得到字符串 "None" 且通过非空校验 → 报告里出现 "None" 当解释。
+        if _content is None:
+            return {"success": False, "error": "OpenRouter returned null content (reasoning-only response)."}
+        text = str(_content).strip()
+        if not text or text in ("None", "null"):
             return {"success": False, "error": "OpenRouter returned empty response"}
         return {"success": True, "text": text}
     except requests.exceptions.Timeout:
@@ -149,6 +154,19 @@ def _fmt_duration(a: Dict, lang: str) -> str:
         if lang == "es":
             return f"{m} min {r} s" if m > 0 else f"{r} segundos"
         return f"{m} min {r} s" if m > 0 else f"{r} seconds"
+    # 2026-11-21：没有数值字段时，先把字符串解析成秒再按语言输出，
+    # 否则旧报告里的「20 segundos / 20 Sekunden」会被原样带进中文/日文句子。
+    parsed = _parse_duration_seconds(a.get("duration"))
+    if parsed is not None:
+        s2 = int(round(parsed))
+        m2, r2 = divmod(s2, 60)
+        if lang in ("zh", "ja"):
+            return f"{m2}分{r2}秒" if m2 > 0 else f"{r2}秒"
+        if lang == "de":
+            return f"{m2} Min. {r2} Sek." if m2 > 0 else f"{r2} Sekunden"
+        if lang == "es":
+            return f"{m2} min {r2} s" if m2 > 0 else f"{r2} segundos"
+        return f"{m2} min {r2} s" if m2 > 0 else f"{r2} seconds"
     return str(a.get("duration") or "?")
 
 
@@ -690,11 +708,10 @@ def template_research(a: Dict, lang: str) -> str:
             f"信号质量评分 {sq3}/100（{q_label}）。\n\n"
             f"频谱以{dom_str}为主导。解读时应结合各频段的绝对功率与跨频段比值，"
             f"而非依赖单一百分比——因为 PSD 的计算方式（Welch 方法、窗长、重叠率）"
-            f"会直接影响数值结果。全部通道中 {n_n} 个低于噪声容忍度阈值，"
-            f"针对这些通道的逐通道分析应视为不可靠。"
+            f"会直接影响数值结果。全部通道中 {n_n} 个低于噪声容忍度阈值。"
             f"整体录制质量（{q_label}）足以支撑数据集级频谱结论"
-            f"（主导节律、整体频段功率分布），但限制了需要精细时频分辨率、"
-            f"单试次峰值对齐或溯源定位的分析。"
+            f"（主导节律、整体频段功率分布）；若要做单试次峰值对齐或溯源定位，"
+            f"则需要更长的记录与更精细的时频设置。"
             f"采样率 {sr} Hz 对应奈奎斯特上限约 {int(sr/2) if isinstance(sr,(int,float)) else 'sr/2'} Hz，"
             f"任何针对极高频活动的结论都应考虑此上限。\n\n"
             f"推测：{_speculate_situation(a, 'zh', 'research')}"
@@ -731,8 +748,8 @@ def _parse_duration_seconds(dur) -> float | None:
     if not isinstance(dur, str):
         return None
     s = dur.strip().replace(" ", "")
-    # "X分Y秒" / "XmYs" / "Xmin Ysec"
-    m = re.search(r"(?:(\d+(?:\.\d+)?)\s*(?:分|m(?:in)?)[：:]?\s*)?(\d+(?:\.\d+)?)\s*(?:秒|s(?:ec)?)", s)
+    # "X分Y秒" / "XmYs" / "Xmin Ysec" / "20 segundos" / "20 Sekunden"
+    m = re.search(r"(?:(\d+(?:\.\d+)?)\s*(?:分|m(?:in)?)[：:]?\s*)?(\d+(?:\.\d+)?)\s*(?:秒|segundos?|sekunden?|초|s(?:ec)?)", s, re.I)
     if m:
         minutes = float(m.group(1)) if m.group(1) else 0.0
         return minutes * 60 + float(m.group(2))
@@ -830,6 +847,98 @@ def _summarize_for_ai(a: Dict, lang: str = "zh") -> Dict:
     }
 
 
+# ── 2026-11-27：文案后处理 ───────────────────────────────────────
+# 线上样本里出现过两类排版瑕疵（模型输出带来，不是模板）：
+#   1) 中文句子之间被塞进两个空格： "…典型异常倾向  脑电活动的导联，…"
+#   2) 段落用 4 字填充句收尾，读起来像断句： "…没有出现明显的变化，通常来说。"
+# 这里只做「不改语义」的整理：合并空白、删纯填充短句、修正标点叠用。
+_FILLER_SENTENCE_RE = re.compile(
+    r"(?:^|(?<=[。！？；\n，,]))\s*"
+    r"(?:通常来说|一般来说|总的来说|总而言之|需要注意的是|简而言之|换句话说)"
+    r"[，,。！]\s*"
+)
+
+
+_STATE_WORDS = ("清醒", "警觉", "放松", "困倦", "睡意", "浅睡", "深睡", "睡眠", "专注", "冥想", "闭眼")
+_SPEC_VERBS = ("通常来自", "可能来自", "往往来自", "通常对应", "可能对应", "通常反映", "可能反映",
+               "通常伴随", "可能伴随", "通常出现", "可能出现在", "大多出现在", "通常属于", "常见于")
+
+
+def _has_state_speculation(txt: str) -> bool:
+    """正文是否已经写过「这个波形通常对应某种状态」。
+
+    2026-11-27：线上样本里 beginner 出现同一意思说两遍 ——
+    正文写"快速脑波占主导的模式通常来自一个清醒且警觉的人"，
+    紧接着模板又追加"推测可能的情况：这种以快速节律为主的图形，
+    通常可能来自清醒、警觉或正在专注思考的人"。字面不同、语义完全重复 = 凑数。
+    原来的去重只做字面包含判断（_spec[:18] in _txt），抓不到改写过的句子。
+    这里再加一道语义级判断：正文若已有「状态词 + 推测动词」的句子，就不再追加推测段。
+    """
+    if not txt:
+        return False
+    import re as _re2
+    for sent in _re2.split(r"(?<=[。！？；\n])", txt):
+        if not sent.strip():
+            continue
+        if any(w in sent for w in _STATE_WORDS) and any(v in sent for v in _SPEC_VERBS):
+            return True
+    return False
+
+
+# ── 2026-11-27：句内错乱检测 ────────────────────────────────────
+# 线上样本出现过这类句子：
+#   "因此该记录可能对应清醒且可靠评估，故未纳入分析，该记录未显示明显的异常倾向"
+# 前两个分句被模型拼坏了（主语缺失 + 因果断裂），读起来像两个句子被硬粘在一起。
+# 只做「检测」，命中后重写一次；不在这里擅自删改句子（避免把正常内容切碎）。
+_BROKEN_PATTERNS = (
+    re.compile(r"[，,]\s*故\s*(?:未|不|没有)"),          # "，故未纳入分析"
+    re.compile(r"[，,]\s*[。！？；]"),                     # "，。"
+    re.compile(r"(?:且|并)[^，。；！？]{0,3}(?:评估|判读)[，。]"),  # "且可靠评估，"
+    re.compile(r"[，,]\s*[则不]\s*(?:未|无)[^，。；]{0,6}[，。]"),
+)
+
+
+def _looks_garbled(text: str) -> bool:
+    """粗判是否出现句内拼接错乱。只用于触发一次重写，不做内容删改。"""
+    if not text:
+        return False
+    return any(p.search(text) for p in _BROKEN_PATTERNS)
+
+
+def _tidy_text(t: str) -> str:
+    if not t:
+        return t
+    # 2026-12-01：把面向开发者的 null 字面量换成中文表述
+    # （research 档曾出现 "dominant_frequency=null"/"dominant_frequency为null"）。
+    t = re.sub(r"[（(]?\s*dominant_frequency\s*=\s*null\s*[)）]?", "（未检测到明确峰值频率）", t)
+    t = re.sub(r"dominant_frequency\s*为\s*null", "未检测到明确峰值频率", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff])null(?=[，。；、）\s]|$)", "未检出", t)
+    # 连续空白紧邻中文时 → 一个中文逗号。
+    # 两侧都要管：中文↔中文（"…倾向  脑电…"）和中文→拉丁（"…阈值  gamma 频段"）
+    # 前者直接粘会并词，后者粘成 "阈值gamma" 也不通顺。
+    def _join_cjk(m):
+        before = m.string[:m.start()][-1:] or ""
+        if before in "。！？；，、：":
+            return m.group(0).strip()
+        return "\uff0c"
+    t = re.sub(r"(?<=[\u4e00-\u9fff])\s{2,}", _join_cjk, t)
+    t = re.sub(r"\s{2,}(?=[\u4e00-\u9fff])", _join_cjk, t)
+    # 其余连续空白压成一个空格
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    # 纯填充短句整句删除
+    t = _FILLER_SENTENCE_RE.sub("", t)
+    # 标点叠用
+    t = re.sub(r"[，、；]\s*。", "。", t)
+    t = re.sub(r"。{2,}", "。", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    t = t.strip()
+    # 删填充句后可能留下 "…的变化，" 这种逗号结尾 → 收成句号，
+    # 但仅当末尾确实是逗号/分号（不碰正常的逗号分句）
+    if t and t[-1] in "，、；,;":
+        t = t[:-1].rstrip() + "。"
+    return t
+
+
 def _build_prompt(a: Dict, level: str, lang: str) -> str:
     # 只发送精简后的派生指标，避免超出模型上下文窗口
     prompt_data = _summarize_for_ai(a, lang)
@@ -893,6 +1002,7 @@ def _build_prompt(a: Dict, level: str, lang: str) -> str:
         "different words; a sentence that merely restates a parameter or an earlier statement is padding and must be removed. "
         "Cover ALL of the required items listed in your task below — do not stop early. "
         "Completeness is as important as conciseness.\n"
+        "11b. EVERY sentence must be grammatically complete and stand on its own. NEVER output a dangling fragment or a headless clause such as '\u8111\u7535\u6d3b\u52a8\u7684\u5bfc\u8054\uff0c' or '\u901a\u5e38\u6765\u8bf4\u3002' — that is a broken sentence, not an explanation. Do not use a 4-character filler sentence to close a paragraph; end with a full statement that carries a real number.\n"
         "12. RECORDING LENGTH: whenever you mention how long the recording is, use the exact number in "
         "'duration_seconds' from the JSON (e.g. 182) — never 10, 20, or any preview-window length, "
         "and never a value you inferred. 'duration' is the human-readable form of the same value.\n"
@@ -1548,17 +1658,36 @@ def _generate_explanations_for_lang(analysis: Dict, lang: str) -> Dict[str, str]
         "research": template_research(a, lang),
     }
     # 各档的 max_tokens：入门短小、学习中等、研究最长（600-750 字目标，留足余量防截断）
-    _MAX_TOKENS = {"beginner": 200, "student": 450, "research": 1100}
+    _MAX_TOKENS = {"beginner": 320, "student": 640, "research": 960}
 
     def _call_level(level: str) -> str:
         try:
             prompt = _build_prompt(a, level, lang)
-            ollama = call_ollama(prompt, timeout=100, max_tokens=_MAX_TOKENS.get(level, 400))
+            ollama = call_ollama(prompt, timeout=45, max_tokens=_MAX_TOKENS.get(level, 400))
             text = str(ollama.get("text", "")).strip() if ollama.get("success") else ""
+            # 2026-11-27：句子拼坏的输出重写一次（只重写、不删句）。
+            # 失败或重写后仍坏，就沿用第一版，不会比原来更差。
+            if text and _looks_garbled(text):
+                print(f"[explanations] garbled detected, retry once: {level}({lang})", flush=True)
+                try:
+                    retry_prompt = (
+                        prompt
+                        + "\n\nIMPORTANT: your previous answer contained broken, glued-together sentences "
+                          "and headless clauses. Rewrite it from scratch. Every sentence MUST have a clear "
+                          "subject and end with a proper full stop. Do NOT splice two clauses with '，故' / "
+                          "'，则' unless both halves are complete."
+                    )
+                    o2 = call_ollama(retry_prompt, timeout=45, max_tokens=_MAX_TOKENS.get(level, 400))
+                    t2 = str(o2.get("text", "")).strip() if o2.get("success") else ""
+                    if t2 and not _looks_garbled(t2):
+                        text = t2
+                        print(f"[explanations] retry ok: {level}({lang})", flush=True)
+                except Exception as _re_e:
+                    print(f"[explanations] retry failed: {level}({lang}) {_re_e}", flush=True)
             if not text or (level == "beginner" and contains_beginner_jargon(text)):
                 reason = "empty/jargon" if not text else "beginner jargon"
                 print(f"[explanations] fallback {level}({lang}): {reason} | {ollama.get('error','')}", flush=True)
-                return fallbacks[level]
+                return _tidy_text(fallbacks[level])
             # 通道名保留完整显示（不删，避免半截残留）；只清免责声明/英文标题/元话语，
             # 末端做单档内去重（删同义复读），保证零凑数。
             # 注意：一般性频段-状态教育关联（"alpha通常与放松清醒相关"）保留；
@@ -1575,10 +1704,10 @@ def _generate_explanations_for_lang(analysis: Dict, lang: str) -> Dict[str, str]
             # AI 输出全是无效文本（被清空）→ 回退模板，避免空解释
             if not cleaned.strip():
                 print(f"[explanations] fallback {level}({lang}): cleaned-empty", flush=True)
-                return fallbacks[level]
+                return _tidy_text(fallbacks[level])
             # 按档位强制长度上限（保证入门 < 进阶 < 研究层次分明）
             # 从段落末尾整句截断，避免半句。
-            _MAX_CHARS = {"beginner": 170, "student": 520, "research": 100000}
+            _MAX_CHARS = {"beginner": 400, "student": 800, "research": 1200}
             _cap = _MAX_CHARS.get(level, 100000)
             if len(cleaned) > _cap:
                 import re as _re
@@ -1593,7 +1722,7 @@ def _generate_explanations_for_lang(analysis: Dict, lang: str) -> Dict[str, str]
                     cleaned = _buf.strip()
                 else:
                     cleaned = cleaned[:_cap] + "…"
-            return cleaned
+            return _tidy_text(cleaned)
         except Exception as e:
             print(f"[explanations] fallback {level}({lang}): exception {e}", flush=True)
             return fallbacks[level]
@@ -1693,6 +1822,10 @@ def _generate_explanations_for_lang(analysis: Dict, lang: str) -> Dict[str, str]
             if _spec.strip() in _txt or _spec.strip()[:18] in _txt:
                 print(f"[explanations] disease section skipped (dup) for {_k} ({lang})", flush=True)
                 continue
+            # 语义级去重：正文已经用别的措辞说过同样的事 → 也不再追加（避免凑数）
+            if lang == "zh" and _has_state_speculation(_txt):
+                print(f"[explanations] disease section skipped (semantic dup) for {_k} ({lang})", flush=True)
+                continue
             if lang == "zh":
                 _label = "推测：" if _k == "research" else "推测可能的情况："
             else:
@@ -1718,12 +1851,14 @@ def _generate_explanations_for_lang(analysis: Dict, lang: str) -> Dict[str, str]
                     elif sg:
                         break
                 return buf.strip() or text[:max_len].strip() + "…"
-            # student 反而比 research 长 → 截断 student 到 research-1
-            if len(results["student"]) >= len(results["research"]):
-                results["student"] = _cut_by_sentence(results["student"], max(40, len(results["research"]) - 1))
-            # beginner 反而比 student 长 → 截断 beginner 到 student-1
-            if len(results["beginner"]) >= len(results["student"]):
-                results["beginner"] = _cut_by_sentence(results["beginner"], max(30, len(results["student"]) - 1))
+            # 2026-11-27：原来只要 student >= research 就按句截断，导致
+            # research 走模板回退时两档长度几乎相等（374/374），学生档被反复切断却仍不满足，
+            # 日志里一直是 ⚠️ still-not-increasing。现在只在「明显更长」时才截断，
+            # 差距在 5% 以内就保留原文 —— 宁可长度接近，也不把内容切碎。
+            if len(results["student"]) >= len(results["research"]) * 1.05:
+                results["student"] = _cut_by_sentence(results["student"], max(40, int(len(results["research"]) * 0.95)))
+            if len(results["beginner"]) >= len(results["student"]) * 1.05:
+                results["beginner"] = _cut_by_sentence(results["beginner"], max(30, int(len(results["student"]) * 0.95)))
             _bn = len(results["beginner"])
             _st = len(results["student"])
             _rs = len(results["research"])
@@ -1756,8 +1891,9 @@ def generate_explanations(analysis: Dict, primary_lang: str = "zh") -> Dict[str,
             "research": template_research(analysis, primary_lang),
         }
 
-    # 其余语言：只用模板填充（避免额外 API 开销；用户切换语言时仍能看到对应语言的解释）
-    for _lang in LANG_NAME_MAP.keys():
+    # 2026-11-25：只补 en 兜底层。de/ja/es 不再写「英文模板」冒充，
+    # 否则数据上标着德语、内容却是英文；这些语言交给前端按需翻译（有缓存）。
+    for _lang in ("en",):
         if _lang in results:
             continue
         results[_lang] = {

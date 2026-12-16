@@ -70,6 +70,17 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     metadataBase: new URL(SITE_URL),
+    alternates: {
+      canonical: "/",
+      languages: {
+        "zh-CN": "/?lang=zh",
+        en: "/?lang=en",
+        es: "/?lang=es",
+        de: "/?lang=de",
+        ja: "/?lang=ja",
+        "x-default": "/?lang=en",
+      },
+    },
     // 具体页面（如首页 src/app/page.tsx）可覆盖；未覆盖的页面走 default
     title: { default: SITE_TITLE, template: "%s | NeuroAccess" },
     description: SITE_DESCRIPTION,
@@ -89,7 +100,7 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: "NeuroAccess",
       images: [
         {
-          url: `${baseUrl}/neuroaccess-logo-512.png`,
+          url: `${baseUrl}/neuroaccess-logo-512.png?v=5`,
           width: 512,
           height: 512,
           alt: "NeuroAccess",
@@ -104,20 +115,23 @@ export async function generateMetadata(): Promise<Metadata> {
       card: "summary",
       title: OG_TITLE,
       description: OG_DESCRIPTION,
-      images: [`${baseUrl}/neuroaccess-logo-512.png`],
+      images: [`${baseUrl}/neuroaccess-logo-512.png?v=5`],
     },
     icons: {
       icon: [
-        { url: "/favicon.ico?v=4", sizes: "any" },
-        { url: "/favicon.png?v=4", sizes: "32x32", type: "image/png" },
-        { url: "/neuroaccess-logo-small.png?v=4", sizes: "128x128", type: "image/png" },
+        // 2026-12-11：换新文件名，绕开浏览器对 /favicon.ico 的顽固缓存
+        { url: "/icon-mark-32.png?v=2", sizes: "32x32", type: "image/png" },
+        { url: "/icon-mark.png?v=2", sizes: "512x512", type: "image/png" },
+        { url: "/favicon.ico?v=5", sizes: "any" },
+        { url: "/favicon.png?v=5", sizes: "32x32", type: "image/png" },
+        { url: "/neuroaccess-logo-small.png?v=5", sizes: "128x128", type: "image/png" },
       ],
       apple: [
-        { url: "/apple-touch-icon.png?v=4", sizes: "180x180", type: "image/png" },
-        { url: "/neuroaccess-logo-512.png?v=4", sizes: "512x512", type: "image/png" },
+        { url: "/apple-touch-icon.png?v=5", sizes: "180x180", type: "image/png" },
+        { url: "/neuroaccess-logo-512.png?v=5", sizes: "512x512", type: "image/png" },
       ],
     },
-    manifest: "/manifest.json?v=4",
+    manifest: "/manifest.json?v=5",
     appleWebApp: {
       capable: true,
       statusBarStyle: "default",
@@ -175,10 +189,17 @@ export default async function RootLayout({
   return (
     <html lang={initialLang} suppressHydrationWarning>
       <head>
+        {/* 2026-11-20：提前建连 + 预取验证码脚本，减少人机验证弹窗的等待 */}
+        <link rel="preconnect" href="https://challenges.cloudflare.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://challenges.cloudflare.com" />
+        <link rel="preload" as="script" href="https://challenges.cloudflare.com/turnstile/v0/api.js" />
         <script dangerouslySetInnerHTML={{
           // 默认深色（对齐 BCI World 的深空科技蓝）：未存过 theme 时直接上 dark；
           // 用户显式选过 light/dark/system 则完全尊重其选择，不做任何覆盖。
-          __html: `(function(){try{var t=localStorage.getItem("theme");var dark=t?(t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches)):true;if(dark)document.documentElement.classList.add("dark")}catch(e){}})()`
+          __html: `(function(){try{var t=localStorage.getItem("theme");var dark=t?(t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches)):true;if(dark)document.documentElement.classList.add("dark");
+// 2026-12-05：首访（还没播过开场）时先藏住正文，只显示品牌开场，
+// 否则用户会先看到首页、再被开场盖上来（「首页卡一下」）。二次访问不加这个类。
+if(sessionStorage.getItem("neuroaccess-intro-played")!=="true")document.documentElement.classList.add("na-intro-on")}catch(e){}})()`
         }} />
           <script
             dangerouslySetInnerHTML={{
@@ -205,9 +226,9 @@ var hasToken=!!localStorage.getItem("neuroaccess-token");
 var entry=sessionStorage.getItem("na-guest-entry")==="1";
 var ck=document.cookie||"";
 var hasGuestCookie=ck.indexOf("na-guest-entry=1")>=0;
-if(!hasToken&&!entry&&hasGuestCookie){
-  document.cookie="na-guest-entry=; path=/; max-age=0; SameSite=Lax";
-  location.replace("/login");
+if(!hasToken&&hasGuestCookie&&!entry){
+  // 2026-11-26：进站即游客。不再清 cookie / 跳登录页，只把本次会话标记补上。
+  try{sessionStorage.setItem("na-guest-entry","1")}catch(e){}
 }
 }catch(e){}})()`,
             }}
@@ -216,10 +237,10 @@ if(!hasToken&&!entry&&hasGuestCookie){
             type="application/ld+json"
             dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
           />
-        <link rel="shortcut icon" href="/favicon.ico?v=4" />
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4" />
-        <link rel="apple-touch-icon" sizes="512x512" href="/neuroaccess-logo-512.png?v=4" />
+        <link rel="shortcut icon" href="/icon-mark-32.png?v=2" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=5" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
+        <link rel="apple-touch-icon" sizes="512x512" href="/neuroaccess-logo-512.png?v=5" />
       </head>
       <body className="bg-[var(--color-bg)] text-[var(--color-text)] antialiased" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}>
         <AuthProvider>
@@ -238,11 +259,18 @@ if(!hasToken&&!entry&&hasGuestCookie){
                 <div className="flex-1 flex flex-col overflow-hidden">
                   <TopNav />
                   <main className="flex-1 overflow-y-auto overflow-x-auto scroll-smooth transition-all duration-200">
-                    <ErrorBoundary>
-                      {children}
-                    </ErrorBoundary>
+                    {/* 2026-11-21（用户要求）：页脚放进滚动内容里，
+                        跟着页面滚到底部出现，不再固定在屏幕底部。
+                        内容不足一屏时仍靠底（min-h-full + mt-auto）。 */}
+                    <div className="flex min-h-full flex-col">
+                      <div className="flex-1">
+                        <ErrorBoundary>
+                          {children}
+                        </ErrorBoundary>
+                      </div>
+                      <PublicPreviewFooter />
+                    </div>
                   </main>
-                  <PublicPreviewFooter />
                 </div>
               </div>
               </AnalysisProvider>

@@ -392,7 +392,9 @@ export default function EegCanvasViewer({
     }
 
     // 每条通道
-    const divs = 4;
+    // 2026-11-27：4 格 → 6 格。gain = laneH/(uvPerDiv*divs)，p95 幅度原本占
+    // 单通道高度的 70%（几乎贴到邻道），改 6 格后降到 46%，相邻通道不再穿插。
+    const divs = 6;
     // 自动灵敏度：整份数据只定一次（锁在 autoUvDiv），缩放/平移不重算，
     // 保证同一记录在不同时间窗下幅度标尺一致（临床阅图习惯）。
     let uvPerDiv = sensIdx >= 0 ? SENS_STEPS[sensIdx] : (autoUvDiv ?? 50);
@@ -481,7 +483,10 @@ export default function EegCanvasViewer({
 
   // 画布高度：至少为传入高度，通道多时按 34px/条自动加高（避免挤在一起）
   const viewHeight = useCallback((laneCount: number) => {
-    const need = 22 + Math.max(1, laneCount) * 28 + 8;
+    // 2026-11-27：每导联高度 28 → 40px。原来 16 通道全塞在 478px 里，
+    // 相邻通道波形互相压线（用户反馈"像假的"）。40px 是 EDFbrowser 一类
+    // 阅图器的舒适下限，通道间留出基线空隙。
+    const need = 22 + Math.max(1, laneCount) * 40 + 8;
     return Math.max(220, size.h, need);
   }, [size.h]);
 

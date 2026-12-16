@@ -75,7 +75,7 @@ export default function TurnstileModal({ siteKey, open, onVerify, onClose }: Pro
     setSlow(false);
     // 20 秒拿不到 token 就提示（不算失败，仍可继续等待，但用户知道发生了什么）
     if (slowTimer.current) clearTimeout(slowTimer.current);
-    slowTimer.current = setTimeout(() => setSlow(true), 20000);
+    slowTimer.current = setTimeout(() => setSlow(true), 8000);
 
     if (!(window as any).turnstile) {
       if (!document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')) {
@@ -115,7 +115,7 @@ export default function TurnstileModal({ siteKey, open, onVerify, onClose }: Pro
         <h3 className="text-lg font-semibold text-[var(--color-text)] mb-4">{t("humanVerification")}</h3>
         <div ref={containerRef} className="flex justify-center" />
         {errMsg && <p className="mt-3 text-xs text-red-500">{errMsg}</p>}
-        {!errMsg && slow && <p className="mt-3 text-xs text-amber-500">网络较慢，验证还没完成……可点击重试</p>}
+        {!errMsg && slow && <p className="mt-3 text-xs text-amber-500">网络较慢，还在验证中……可点重试，或改用验证码登录</p>}
         {(errMsg || slow) && (
           <button
             type="button"
@@ -125,7 +125,7 @@ export default function TurnstileModal({ siteKey, open, onVerify, onClose }: Pro
                 try { (window as any).turnstile.reset(widgetId.current); } catch {}
               }
               if (slowTimer.current) clearTimeout(slowTimer.current);
-              slowTimer.current = setTimeout(() => setSlow(true), 20000);
+              slowTimer.current = setTimeout(() => setSlow(true), 8000);
             }}
             className="mt-3 mx-auto block px-4 py-2 rounded-xl bg-[var(--color-primary)] text-sm font-medium text-[var(--color-surface)]"
           >

@@ -6,12 +6,14 @@ NeuroAccess Backend v2.0 — 快速分析架构
 """
 import os
 import sys
+import re
 import math
 from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), override=True)
 import concurrent.futures
 import asyncio
 import json
+import zlib
 import hashlib
 import threading
 import time as _time
@@ -24,6 +26,76 @@ from fastapi.middleware.cors import CORSMiddleware
 from utils import safe_float, to_jsonable, safe_name, normalize_language
 from explanations import generate_explanations, template_beginner, template_student, template_research
 import i18n
+
+
+# ══════════════════════════════════════════════════════════════════
+# 报告存储层（2026-11-27）
+# 背景：reports.data 直接存整份报告 JSON，含 eegData（与 waveform_preview
+# 完全重复的原始数组副本）与全分辨率波形。42 份报告 = 838MB，
+# /api/reports/list 一次性 SELECT 全部 data → 2GB 内存机器直接 OOM 重启
+# （pm2 重启 523 次、列表接口 94 秒后断连）。
+# 改造：
+#   · data_z  : zlib 压缩后的报告正文（eegData 已剥离），体积降 5~8 倍
+#   · summary : 列表用的轻量摘要，列表接口只读这一列（毫秒级）
+#   · data    : 迁移后置空，仅保留兼容读
+# ══════════════════════════════════════════════════════════════════
+_SUMMARY_ANALYSIS_KEYS = {
+    "recording_duration_seconds", "duration_seconds", "duration",
+    "channel_count", "sampling_rate", "confidence",
+    "signal_quality_score", "file_name", "limitations",
+}
+
+
+def report_summary(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """列表页所需的最小字段集（不含波形/解释/频段等大字段）。"""
+    out = {k: v for k, v in rep.items() if k not in ("analysis", "eegData")}
+    an = rep.get("analysis") or {}
+    wp = an.get("waveform_preview") or {}
+    out["hasEegData"] = bool(rep.get("eegData") or (wp.get("channels") or {}))
+    out["analysis"] = {k: v for k, v in an.items() if k in _SUMMARY_ANALYSIS_KEYS}
+    return out
+
+
+def pack_report(rep: Dict[str, Any]):
+    """返回 (data_z, summary_json)。剥离 eegData 后 zlib 压缩。"""
+    slim = {k: v for k, v in rep.items() if k != "eegData"}
+    raw = json.dumps(slim, ensure_ascii=False).encode("utf-8")
+    return zlib.compress(raw, 6), json.dumps(report_summary(rep), ensure_ascii=False)
+
+
+def _unpack_row(row) -> Dict[str, Any]:
+    """从 reports 行读出报告 dict，兼容 data_z（新）/ data（旧，纯文本）。"""
+    if row is None:
+        return {}
+    try:
+        keys = row.keys()
+    except Exception:
+        keys = []
+    dz = None
+    if "data_z" in keys:
+        try:
+            dz = row["data_z"]
+        except Exception:
+            dz = None
+    if dz:
+        try:
+            return json.loads(zlib.decompress(dz).decode("utf-8"))
+        except Exception:
+            pass
+    d = None
+    if "data" in keys:
+        d = row["data"]
+    else:
+        d = row[0]
+    if not d:
+        return {}
+    if isinstance(d, (bytes, bytearray)):
+        try:
+            return json.loads(zlib.decompress(bytes(d)).decode("utf-8"))
+        except Exception:
+            return json.loads(bytes(d).decode("utf-8", "ignore"))
+    return json.loads(d)
+
 
 # ── AI 解释异步缓存 ────────────────────────────────────────────
 _EXPLANATIONS_CACHE: Dict[str, Dict] = {}
@@ -136,6 +208,25 @@ NON_MEDICAL_DISCLAIMER = {
 }
 
 
+def _friendly_edf_error(e: Exception) -> str:
+    """把 MNE / 解析库抛出的英文异常翻成用户能看懂的中文（2026-11-27）。
+
+    线上表现：上传损坏的 .edf 时前端弹出 "Bad EDF file provided."，
+    与站内其它中文提示不一致。这里只做已知几类的映射，未知原样返回。
+    """
+    msg = str(e) or ""
+    low = msg.lower()
+    if "bad edf file" in low:
+        return "EDF 文件无法解析：文件可能不完整、已加密或不是标准 EDF 格式"
+    if "no data" in low or "empty" in low:
+        return "EDF 文件里没有可读取的采样数据"
+    if "channel" in low and ("not found" in low or "missing" in low):
+        return "EDF 文件的通道信息不完整，无法解析"
+    if "unsupported" in low and "format" in low:
+        return "不支持的文件格式，请上传 .edf 文件"
+    return msg
+
+
 def _bg_generate_explanations(aid: str, enhanced: Dict, lang: str, report_payload=None):
     """后台线程：生成 AI 解释并存入缓存；解释完成后把报告落库（含全分辨率波形）。
 
@@ -149,14 +240,16 @@ def _bg_generate_explanations(aid: str, enhanced: Dict, lang: str, report_payloa
             if not payload:
                 return
             _conn = get_db()
+            _dz, _sm = pack_report(payload.get("report") or {})
+            _aid = str((((payload.get("report") or {}).get("analysis") or {}).get("analysis_id") or "")).strip()
             _conn.execute(
-                """INSERT INTO reports (id, user_id, file_name, date, mode, quality, language, data)
-                   VALUES (?,?,?,?,?,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET data=excluded.data""",
+                """INSERT INTO reports (id, user_id, file_name, date, mode, quality, language, data, data_z, summary, analysis_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET data=excluded.data, data_z=excluded.data_z, summary=excluded.summary, analysis_id=excluded.analysis_id""",
                 (payload.get("id"), payload.get("user_id"), payload.get("file_name"),
                  payload.get("date"), payload.get("mode") or "Beginner",
                  float(payload.get("quality") or 0) or 0, payload.get("language") or "zh",
-                 json.dumps(payload.get("report"), ensure_ascii=False)),
+                 "", _dz, _sm, _aid or None),
             )
             _conn.commit()
             _conn.close()
@@ -186,6 +279,32 @@ UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 app = FastAPI(title="NeuroAccess Backend", version="2.0.0")
+
+
+# ── 2026-11-25：分析并发限制（单进程 + CPU 密集，防止大文件把站点拖死）──
+import threading as _threading
+_ANALYSIS_SEM = _threading.Semaphore(2)
+# 2026-12-05：**分析超过 60s 一律视为异常，直接中止**（用户明确要求）。
+# 正常分析实测 63ch/125s = 1.5s，60s 已是 40 倍余量；超过说明文件异常/服务器卡住，
+# 继续等只会让用户干耗，不如快速失败并提示重试。留环境变量便于排障时临时调大。
+ANALYZE_TIMEOUT_S = int(os.getenv("ANALYZE_TIMEOUT_S", "60"))
+_ANALYSIS_PATHS = ("/api/analyze", "/api/cases/analyze", "/api/try-sample")
+
+
+@app.middleware("http")
+async def _limit_analysis_concurrency(request, call_next):
+    path = request.url.path
+    if request.method == "POST" and any(path == x or path.startswith(x + "/") for x in _ANALYSIS_PATHS):
+        if not _ANALYSIS_SEM.acquire(blocking=False):
+            return _JSONResponse(
+                status_code=429,
+                content={"success": False, "error": "当前分析任务较多，请稍后重试（约 30 秒）"},
+            )
+        try:
+            return await call_next(request)
+        finally:
+            _ANALYSIS_SEM.release()
+    return await call_next(request)
 app.add_middleware(CORSMiddleware, allow_origins=["https://neuroaccess.cloud", "http://localhost:3000"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -245,14 +364,21 @@ def _fw_client_ip(request: Request) -> str:
     cf = request.headers.get("cf-connecting-ip") or ""
     if cf:
         return cf.strip().split(",")[0][:64]
-    xff = request.headers.get("x-forwarded-for") or ""
-    if xff:
-        return xff.strip().split(",")[0][:64]
+    # 2026-11-27：不再信任 X-Forwarded-For（客户端可伪造首段，等于可随意重置配额）。
+    # 只认 Cloudflare 头 与 nginx 自己写入的 X-Real-IP。
+    xri = request.headers.get("x-real-ip") or ""
+    if xri:
+        return xri.strip().split(",")[0][:64]
     if request.client:
         return (request.client.host or "0.0.0.0")[:64]
     return "0.0.0.0"
 
 def _fw_group(path: str) -> str:
+    # 2026-11-27：/api/auth/me 是前端每次挂载都要读的「我是谁」，属于只读接口，
+    # 放进 15 次/分钟的 auth 组会导致正常用户刷新几次就吃到 429（连个人资料都读不到）。
+    # logout 同理。二者走 default（300 次/分钟）。
+    if path in ("/api/auth/me", "/api/auth/logout"):
+        return "default"
     if path.startswith("/api/auth/"):
         return "auth"
     if (path == "/api/analyze" or path == "/api/explain" or path == "/api/try-sample"
@@ -321,6 +447,22 @@ def _guest_cookie_id(request: Request) -> str:
         return ""
 
 
+def _quota_ip(ip: str) -> str:
+    """2026-11-27：配额用的 IP 归一化。
+
+    同一个宽带换 IPv6 地址（后缀变化）就会变成「新设备」，实测可无限刷配额。
+    这里把 IPv6 归到 /64 网段，换地址不再重置；IPv4 保持完整地址（不合并到 /24，
+    避免误伤同一运营商 NAT 下的真实用户）。
+    """
+    try:
+        import ipaddress
+        a = ipaddress.ip_address(ip)
+        if a.version == 6:
+            return str(ipaddress.ip_network(str(a) + "/64", strict=False))
+    except Exception:
+        pass
+    return ip
+
 def _guest_quota_used(ip: str) -> int:
     try:
         return int(_guest_quota_load().get(ip, 0))
@@ -337,19 +479,28 @@ def _guest_quota_used_any(gid: str, ip: str) -> int:
     - 两条一起取 max：退出/重登不重置（cookie 还在、IP 没变），换 IP 也刷不掉（cookie 记得），
       无痕也刷不掉（IP 记得）。只有「换网络 + 清 cookie」同时做才能绕过，成本已经足够高。
     """
+    ip = _quota_ip(ip)
     q = _guest_quota_load()
     by_ip = max(int(q.get("ip:" + ip, 0) or 0), int(q.get(ip, 0) or 0))  # 兼容旧格式（裸 IP 键）
     by_id = int(q.get("gid:" + gid, 0) or 0) if gid else 0
     return max(by_ip, by_id)
 
 
-def _guest_quota_add(ip: str, gid: str = "", rid: str = "") -> int:
+def _guest_quota_add(ip: str, gid: str = "", rid: str = "", sig: str = "") -> int:
     """记一次游客用量。**按 report_id 幂等**：同一次分析无论请求发几遍只计一次。
 
     2026-10-18：用户报「只分析了一次，刷新后显示三次都用完了」。
     ⇒ 前端在某些情况下会把同一个 report_id 的 `/api/analyze` 发多次（重试/重复触发），
     原来的实现每收到一次请求就 +1，于是**一次上传被记成 3 次**。
     """
+    # 2026-11-27：同一份文件（按「文件名+大小」签名）重复上传，不重复扣次数。
+    # 注意：游客结果本来就不落库，所以这里只省配额，不会复用上一次的分析结果。
+    _sig_key = ""
+    if sig:
+        _sig_key = "sig:" + sig
+        _q = _guest_quota_load()
+        if _q.get(_sig_key):
+            return _guest_quota_used_any(gid, ip)
     global _guest_quota_cache
     if rid:
         if rid in _QUOTA_COUNTED_RIDS:
@@ -363,6 +514,14 @@ def _guest_quota_add(ip: str, gid: str = "", rid: str = "") -> int:
     q.pop(ip, None)  # 清掉旧格式键，避免重复计数
     if gid:
         q["gid:" + gid] = max(int(q.get("gid:" + gid, 0) or 0), by_ip - 1) + 1
+    if sig:
+        q["sig:" + sig] = 1
+    try:
+        from datetime import datetime as _dt
+        _dk = "day:" + ip + ":" + _dt.utcnow().strftime("%Y-%m-%d")
+        q[_dk] = int(q.get(_dk, 0) or 0) + 1
+    except Exception:
+        pass
     print(f"[GUEST-QUOTA] +1 ip={ip} gid={gid[:8]} rid={rid or '-'} => used={by_ip}", flush=True)
     try:
         tmp = _GUEST_QUOTA_PATH + ".tmp"
@@ -376,6 +535,16 @@ def _guest_quota_add(ip: str, gid: str = "", rid: str = "") -> int:
 
 def _guest_quota_block(ip: str, gid: str = "") -> Optional[Dict[str, Any]]:
     """已用满则返回给前端的错误体；否则 None。"""
+    # 2026-11-27：单 IP 每日硬上限（即使清 cookie / 换浏览器也拦得住）
+    try:
+        from datetime import datetime as _dt
+        _q = _guest_quota_load()
+        _day = int(_q.get("day:" + ip + ":" + _dt.utcnow().strftime("%Y-%m-%d"), 0) or 0)
+        if _day >= 8:
+            return {"success": False, "error": "今日该网络的免费分析次数已用完，请明天再试或注册账号",
+                    "guest": True, "limit": 8, "used": _day, "remaining": 0}
+    except Exception:
+        pass
     used = _guest_quota_used_any(gid, ip)
     if used >= GUEST_ANALYSIS_LIMIT:
         return {
@@ -417,7 +586,8 @@ async def security_firewall(request: Request, call_next):
         return _JSONResponse(status_code=403, content={"detail": "请求被防火墙拦截"})
     # 4) 明确恶意扫描器 UA
     ua = (request.headers.get("user-agent") or "").lower()
-    if any(b in ua for b in _FW_BAD_UA):
+    # 健康检查不受 UA 黑名单影响（本机监控常用 python-urllib，之前每 5 秒被 403 刷日志）
+    if any(b in ua for b in _FW_BAD_UA) and path not in ("/api/health", "/health"):
         return _JSONResponse(status_code=403, content={"detail": "请求被防火墙拦截"})
     # 5) 请求体大小护栏（只读 Content-Length 头，不影响上传流式传输）
     cl = request.headers.get("content-length")
@@ -435,7 +605,7 @@ async def security_firewall(request: Request, call_next):
     # 7) 限流
     ip = _fw_client_ip(request)
     if not _fw_rate_ok(ip, _fw_group(path), now):
-        return _JSONResponse(status_code=429, content={"detail": "请求过于频繁，请稍后再试"})
+        return _JSONResponse(status_code=429, content={"success": False, "error": "请求过于频繁，请稍后再试", "detail": "请求过于频繁，请稍后再试"})
     _fw_cleanup(now)
     return await call_next(request)
 
@@ -484,7 +654,7 @@ def save_upload(file: UploadFile, lang: str = "zh") -> Dict[str, Any]:
     try:
         content = file.file.read()
         if not content:
-            return {"success": False, "error": "Uploaded file is empty"}
+            return {"success": False, "error": "文件为空，请重新上传"}
         if len(content) > MAX_FILE_SIZE:
             return {"success": False, "error": f"File too large ({len(content)/1024/1024:.1f}MB). Max 200MB."}
         with open(path, "wb") as f:
@@ -847,7 +1017,8 @@ def guest_quota(request: Request, response: Response):
     used = _guest_quota_used_any(gid, ip)
     return {"success": True, "guest": True, "unlimited": False,
             "limit": GUEST_ANALYSIS_LIMIT, "used": used,
-            "remaining": max(0, GUEST_ANALYSIS_LIMIT - used)}
+            "remaining": max(0, GUEST_ANALYSIS_LIMIT - used),
+            "ip": _quota_ip(ip)}
 
 
 @app.post("/api/analyze")
@@ -887,6 +1058,30 @@ async def analyze(request: Request, file: UploadFile = File(...), language: str 
     saved = save_upload(file, lang)
     file_path = saved.get("path")
     file_name = saved.get("file_name", "unknown")
+
+    # 2026-11-27：命中「下载包预设缓存」→ 直接返回结果。
+    # 仍走完整上传/分析体验，但不再跑 MNE、不再调用 AI、不扣游客配额。
+    try:
+        import hashlib as _hl
+        if file_path and os.path.exists(file_path):
+            _fh = open(file_path, "rb")
+            _h = _hl.sha256(_fh.read()).hexdigest()
+            _fh.close()
+            _cp = os.path.join(BASE_DIR, "preset_cache", _h + ".json")
+            if os.path.exists(_cp):
+                _cf = open(_cp, "r", encoding="utf-8")
+                _cached = json.load(_cf)
+                _cf.close()
+                _cached["file_name"] = file_name
+                _cached["cached"] = True
+                try:
+                    os.remove(file_path)
+                except Exception:
+                    pass
+                print(f"[PRESET] hit {file_name} {_h[:12]}", flush=True)
+                return _cached
+    except Exception as _pe:
+        print("[PRESET] lookup failed:", _pe, flush=True)
     
     if not saved.get("success"):
         _set_progress(pid, "error", error=saved.get("error", "Unknown error"))
@@ -911,12 +1106,12 @@ async def analyze(request: Request, file: UploadFile = File(...), language: str 
                         progress_cb=(lambda st: _set_progress(pid, st)),
                     ),
                 ),
-                timeout=60,
+                timeout=ANALYZE_TIMEOUT_S,
             )
         except asyncio.TimeoutError:
-            _set_progress(pid, "error", error="Analysis timed out (60s)")
+            _set_progress(pid, "error", error=f"Analysis timed out ({ANALYZE_TIMEOUT_S}s)")
             return {"success": False, "file_name": file_name,
-                    "error": "Analysis timed out (60s). File may be too large or corrupted."}
+                    f"error": f"Analysis timed out ({ANALYZE_TIMEOUT_S}s). File may be too large or corrupted."}
         
         # ── 增强输出 ─────────────────────────────────────────────
         _set_progress(pid, "report")         # 汇总：质量评分 / 素养评分 / 概览
@@ -1006,13 +1201,14 @@ async def analyze(request: Request, file: UploadFile = File(...), language: str 
         resp_analysis["waveform_preview"] = _downsample_waveform_preview(analysis_out.get("waveform_preview"), 800)
         # 分析成功才消耗一次游客配额（失败/报错不计）
         if current_user_id is None:
-            _guest_quota_add(_guest_ip, _guest_gid, str(pid or ""))
+            _guest_quota_add(_quota_ip(_guest_ip), _guest_gid, str(pid or ""), str(file_name or ""))
         return {"success": True, "file_name": file_name, "analysis": resp_analysis,
                 "guest": not bool(current_user_id)}
         
     except ValueError as e:
-        _set_progress(pid, "error", error=str(e))
-        return {"success": False, "file_name": file_name, "error": str(e)}
+        _msg = _friendly_edf_error(e)
+        _set_progress(pid, "error", error=_msg)
+        return {"success": False, "file_name": file_name, "error": _msg}
     except Exception as e:
         import traceback
         _set_progress(pid, "error", error=f"Internal server error: {str(e)}")
@@ -1117,11 +1313,11 @@ async def try_sample(request: Request):
                         progress_cb=(lambda st: _set_progress(pid, st)),
                     ),
                 ),
-                timeout=60,
+                timeout=ANALYZE_TIMEOUT_S,
             )
         except asyncio.TimeoutError:
-            _set_progress(pid, "error", error="Analysis timed out (60s)")
-            return {"success": False, "error": "Analysis timed out (60s)."}
+            _set_progress(pid, "error", error=f"Analysis timed out ({ANALYZE_TIMEOUT_S}s)")
+            return {"success": False, "error": f"Analysis timed out ({ANALYZE_TIMEOUT_S}s)."}
 
         _set_progress(pid, "report")
         enhanced = enhance_analysis(raw_result, lang)
@@ -1397,11 +1593,11 @@ async def analyze_case(request: Request):
                         progress_cb=(lambda st: _set_progress(pid, st)),
                     ),
                 ),
-                timeout=60,
+                timeout=ANALYZE_TIMEOUT_S,
             )
         except asyncio.TimeoutError:
-            _set_progress(pid, "error", error="Analysis timed out (60s)")
-            return {"success": False, "error": "Analysis timed out (60s)."}
+            _set_progress(pid, "error", error=f"Analysis timed out ({ANALYZE_TIMEOUT_S}s)")
+            return {"success": False, "error": f"Analysis timed out ({ANALYZE_TIMEOUT_S}s)."}
 
         _set_progress(pid, "report")
         enhanced = enhance_analysis(raw_result, lang)
@@ -1520,7 +1716,25 @@ async def get_progress(progress_id: str):
 # =================================================================
 
 @app.get("/api/analysis/explanations/{analysis_id}")
-async def get_explanations(analysis_id: str):
+async def get_explanations(analysis_id: str, request: Request):
+    # 2026-12-01：已落库报告的解释必须本人令牌才能读；游客分析/案例分析（未落库）保持匿名，
+    # 否则会打断 GuestResultView 与 AnalyzeCasePanel 的轮询。
+    try:
+        from auth import get_db, verify_token
+        _conn = get_db()
+        _owners = [r[0] for r in _conn.execute("SELECT user_id FROM reports WHERE analysis_id=?", (analysis_id,)).fetchall()]
+        _conn.close()
+        if _owners:
+            _auth = request.headers.get("authorization") or ""
+            _uid = None
+            if _auth.lower().startswith("bearer "):
+                _payload = verify_token(_auth.split(" ", 1)[1].strip())
+                if _payload:
+                    _uid = int(_payload["sub"])
+            if _uid is None or _uid not in _owners:
+                return {"success": False, "error": "Unknown analysis_id"}
+    except Exception:
+        pass
     cached = _EXPLANATIONS_CACHE.get(analysis_id)
     if cached is None:
         # 重启后内存缓存为空 → 从磁盘恢复
@@ -2397,7 +2611,11 @@ async def auth_update_profile(request: Request, credentials: HTTPAuthorizationCr
         body = await request.json()
     except Exception:
         body = {}
-    username = body.get("username", "").strip()
+    _raw_username = body.get("username", None)
+    username = _raw_username.strip() if isinstance(_raw_username, str) else ""
+    # 2026-12-01：显式提交了 username 但全是空白（"   "）→ 报错，不再静默返回成功
+    if _raw_username is not None and username == "":
+        return {"success": False, "error": "名字不能为空"}
     avatar_url = body.get("avatar_url", "").strip()
     avatar_color = body.get("avatar_color", "").strip()
     # 头像颜色白名单（与前端 src/app/account/page.tsx AVATAR_COLORS 保持一致）
@@ -2425,9 +2643,15 @@ async def auth_update_profile(request: Request, credentials: HTTPAuthorizationCr
         if username and username != user["username"]:
             existing = conn.execute("SELECT id FROM users WHERE username=? AND id!=?", (username, user_id)).fetchone()
             if existing:
-                conn.close(); return {"success": False, "error": "Username already taken"}
+                conn.close(); return {"success": False, "error": "该用户名已被占用，请换一个"}
             conn.execute("UPDATE users SET username=? WHERE id=?", (username, user_id))
-        conn.execute("UPDATE users SET avatar_url=?, avatar_color=? WHERE id=?", (avatar_url, avatar_color, user_id))
+        # 2026-11-27 修复：原来无条件把 avatar_url/avatar_color 写回（缺省为 ""），
+        # 只改用户名/只传部分字段的调用会把已有头像和头像颜色清空（线上复现：
+        # PUT {"username":"x"} 之后 avatar_color 从 #3B82F6 变成 ""）。
+        # 改成「未提供则保持原值」。
+        _keep_url = avatar_url if avatar_url else (user.get("avatar_url") or "")
+        _keep_color = avatar_color if avatar_color else (user.get("avatar_color") or "")
+        conn.execute("UPDATE users SET avatar_url=?, avatar_color=? WHERE id=?", (_keep_url, _keep_color, user_id))
         conn.commit()
     except Exception as e:
         conn.close(); return {"success": False, "error": str(e)}
@@ -2498,6 +2722,9 @@ async def submit_feedback(request: Request):
     type_ = body.get("type", "")
     message = body.get("message", "")
     rating = body.get("rating", "")
+    # 2026-11-27：服务端补一道空内容校验（前端虽已禁用空提交，接口此前会静默入库空反馈）
+    if not str(message or "").strip():
+        return {"success": False, "error": "反馈内容不能为空"}
     # 限制字段长度，防 log 膨胀
     if len(message) > 2000:
         return {"success": False, "error": "反馈内容过长，请限制在 2000 字以内"}
@@ -2750,6 +2977,7 @@ def _report_user_id(credentials: HTTPAuthorizationCredentials) -> int:
 @app.post("/api/reports/save")
 async def api_save_report(report: Dict[str, Any], credentials: HTTPAuthorizationCredentials = Depends(security)):
     uid = _report_user_id(credentials)
+    _reports_list_cache_clear()
     try:
         rid = str(report.get("id") or "")
         if not rid:
@@ -2775,12 +3003,33 @@ async def api_save_report(report: Dict[str, Any], credentials: HTTPAuthorization
                                     target[tier] = txt
         except Exception:
             pass
+        # 2026-12-04：前端 localStorage 会把波形裁到 4000 点并丢弃 times，
+        # 若同名文件在 preset_cache 里有更稠密的波形，保存时用它补全，
+        # 避免报告越存越稀（历史上有 63ch/125s 只剩 530 点的记录）。
+        try:
+            _an = report.get("analysis") or {}
+            _wp = _an.get("waveform_preview") or {}
+            _chs = _wp.get("channels") or {}
+            _names = list(_chs.keys())
+            _npts = len(_chs.get(_names[0]) or []) if _names else 0
+            _dur_s = float(_wp.get("duration_seconds") or 0) or 0
+            _has_times = len(_wp.get("times") or []) >= 2
+            _too_sparse = bool(_names) and _dur_s > 30 and (_npts / _dur_s) < 30
+            if _names and (not _has_times or _too_sparse):
+                _pw = _preset_wave_for(str(report.get("fileName") or ""), int(max(_dur_s, 1.0) * 30))
+                if _pw:
+                    _an["waveform_preview"] = _pw
+                    report["analysis"] = _an
+                    print(f"[SAVE] waveform restored from preset for {report.get('fileName')}", flush=True)
+        except Exception as _we:
+            print("[SAVE] waveform restore skipped:", _we, flush=True)
+
         conn = get_db()
-        existing = conn.execute("SELECT data FROM reports WHERE id=?", (rid,)).fetchone()
+        existing = conn.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
         if existing:
             # 行已存在（/api/analyze 已落地全分辨率）→ 保留全分辨率波形，仅更新元数据并合并 explanations
             try:
-                ex = json.loads(existing[0])
+                ex = _unpack_row(existing)
                 inc_an = report.get("analysis") or {}
                 if inc_an.get("explanations"):
                     ex.setdefault("analysis", {})["explanations"] = inc_an["explanations"]
@@ -2793,22 +3042,24 @@ async def api_save_report(report: Dict[str, Any], credentials: HTTPAuthorization
                     report["analysis"] = inc_an
             except Exception:
                 pass
-            data_json = json.dumps(report, ensure_ascii=False)
+            data_z, summary_json = pack_report(report)
+            _aid = str(((report.get("analysis") or {}).get("analysis_id") or "")).strip()
             conn.execute(
-                """UPDATE reports SET user_id=?, file_name=?, date=?, mode=?, quality=?, language=?, data=? WHERE id=?""",
+                """UPDATE reports SET user_id=?, file_name=?, date=?, mode=?, quality=?, language=?, data='', data_z=?, summary=?, analysis_id=? WHERE id=?""",
                 (uid, str(report.get("fileName", "")), str(report.get("date", "")),
                  str(report.get("mode", "Beginner")), float(report.get("quality", 0) or 0),
-                 str(report.get("language", "zh")), data_json, rid),
+                 str(report.get("language", "zh")), data_z, summary_json, _aid or None, rid),
             )
         else:
-            data_json = json.dumps(report, ensure_ascii=False)
+            data_z, summary_json = pack_report(report)
+            _aid = str(((report.get("analysis") or {}).get("analysis_id") or "")).strip()
             conn.execute(
-                """INSERT INTO reports (id, user_id, file_name, date, mode, quality, language, data)
-                   VALUES (?,?,?,?,?,?,?,?)""",
+                """INSERT INTO reports (id, user_id, file_name, date, mode, quality, language, data, data_z, summary, analysis_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (rid, uid,
                  str(report.get("fileName", "")), str(report.get("date", "")),
                  str(report.get("mode", "Beginner")), float(report.get("quality", 0) or 0),
-                 str(report.get("language", "zh")), data_json),
+                 str(report.get("language", "zh")), "", data_z, summary_json, _aid or None),
             )
         conn.commit()
         return {"success": True}
@@ -2816,27 +3067,50 @@ async def api_save_report(report: Dict[str, Any], credentials: HTTPAuthorization
         return {"success": False, "error": str(e)}
 
 
+# 2026-11-21（流畅性）：报告列表按用户缓存 30 秒。
+# 列表要把每份报告的整段 JSON 解析再裁剪，本机实测 0.6s；命中缓存后 <10ms。
+_REPORTS_LIST_CACHE: Dict[str, Any] = {}
+_REPORTS_LIST_TTL = 30.0
+
+
+def _reports_list_cache_clear() -> None:
+    _REPORTS_LIST_CACHE.clear()
+
+
 @app.get("/api/reports/list")
 def api_list_reports(credentials: HTTPAuthorizationCredentials = Depends(security)):
     uid = _report_user_id(credentials)
+    _cached = _REPORTS_LIST_CACHE.get(uid)
+    if _cached and (_time.time() - _cached[0]) < _REPORTS_LIST_TTL:
+        return _cached[1]
     try:
         conn = get_db()
+        # 2026-11-27：列表只读 summary 列。此前 SELECT data 把每份报告整段 JSON
+        # （含全分辨率波形，42 份 838MB）读入内存，2GB 机器直接 OOM。
+        # summary 是写入时预生成的轻量摘要，毫秒级返回。
         rows = conn.execute(
-            "SELECT data FROM reports WHERE user_id=? ORDER BY created_at DESC", (uid,)
+            "SELECT id, summary FROM reports WHERE user_id=? ORDER BY created_at DESC", (uid,)
         ).fetchall()
-        # 列表只返回轻量摘要：去掉大体积字段（波形预览/频段波形/EEG 原始波形），
-        # 否则多份报告时响应可达几十 MB，移动端拉取/对账极慢且本地存储失败。
-        # 详情页需要完整波形时走 /api/reports/get 单独拉取。
         reports = []
         for r in rows:
-            rep = json.loads(r["data"])
-            rep["hasEegData"] = bool(rep.get("eegData"))
-            rep["eegData"] = None
-            an = rep.get("analysis") or {}
-            an.pop("waveform_preview", None)
-            an.pop("band_waveforms", None)
-            reports.append(rep)
-        return {"success": True, "reports": reports}
+            sm = r["summary"]
+            if sm:
+                try:
+                    reports.append(json.loads(sm))
+                    continue
+                except Exception:
+                    pass
+            # 旧行没有 summary → 单行回退（逐行读，不整表读）
+            one = conn.execute("SELECT * FROM reports WHERE id=?", (r["id"],)).fetchone()
+            if not one:
+                continue
+            try:
+                reports.append(report_summary(_unpack_row(one)))
+            except Exception:
+                continue
+        payload = {"success": True, "reports": reports}
+        _REPORTS_LIST_CACHE[uid] = (_time.time(), payload)
+        return payload
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -2855,20 +3129,28 @@ def _localize_report_artifacts(report: Dict[str, Any], lang: str) -> None:
             arr[i] = i18n.localize_artifact_text(text, lang)
 
 
+_REPORT_GET_CACHE = {}
+_REPORT_GET_TTL = 120.0
+
+
 @app.post("/api/reports/get")
 async def api_get_report(body: Dict[str, Any], credentials: HTTPAuthorizationCredentials = Depends(security)):
     uid = _report_user_id(credentials)
     try:
         rid = str(body.get("id") or "")
+        _ck = f"{uid}:{rid}:{'light' if body.get('light', True) else 'full'}"
+        _hit = _REPORT_GET_CACHE.get(_ck)
+        if _hit and (_time.time() - _hit[0]) < _REPORT_GET_TTL:
+            return _hit[1]
         if not rid:
             return {"success": False, "error": "Missing report id"}
         conn = get_db()
         row = conn.execute(
-            "SELECT data FROM reports WHERE id=? AND user_id=?", (rid, uid)
+            "SELECT * FROM reports WHERE id=? AND user_id=?", (rid, uid)
         ).fetchone()
         if not row:
             return {"success": False, "error": "Report not found"}
-        report = json.loads(row["data"])
+        report = _unpack_row(row)
         lang = normalize_language(report.get("language", "zh"))
         _localize_report_artifacts(report, lang)
         # 2026-11-09（性能修复）：不再随报告下发稠密波形。
@@ -2891,12 +3173,176 @@ async def api_get_report(body: Dict[str, Any], credentials: HTTPAuthorizationCre
                     "wpSchema": wp.get("wpSchema", 2),
                     "light": True,
                 }
+            # 2026-11-21（流畅性）：band_waveforms 每频段 2500 点 ×6，单份 270KB，
+            # 占详情响应的 83%。这里降到每段最多 150 点 —— 频段迷你图肉眼无差，
+            # 体积降约 94%，跨境打开从 3.5 秒级降到 1 秒级。
+            bw = a.get("band_waveforms")
+            if isinstance(bw, dict) and bw:
+                def _ds(seq, target=150):
+                    if not isinstance(seq, list):
+                        return seq
+                    n = len(seq)
+                    if n <= target:
+                        return seq
+                    step = n / float(target)
+                    return [seq[min(n - 1, int(i * step))] for i in range(target)]
+                a["band_waveforms"] = {k: _ds(v) for k, v in bw.items()}
             a["_waveform_paged"] = True
             report["analysis"] = a
             # eegData 是原始采样数组的整份副本（本例 5.6MB），前端从未读取
             # （ReportEEGChart 只声明了该 prop，报告页也从不传）⇒ 直接不下发。
             report.pop("eegData", None)
-        return {"success": True, "report": report}
+        _out = {"success": True, "report": report}
+        _REPORT_GET_CACHE[_ck] = (_time.time(), _out)
+        return _out
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+
+# ── 2026-11-21：按需补齐报告解释的其它语言（切语言时才翻译，翻完写回 DB）──
+_EXPLAIN_LANG_NAMES = {"zh": "Chinese", "en": "English", "de": "German", "ja": "Japanese", "es": "Spanish"}
+
+
+def _translate_explanations(src: Dict[str, str], lang: str) -> Dict[str, str]:
+    """把 en 层三层解释翻译成目标语言。失败时抛异常，由调用方兜底。"""
+    import urllib.request as _u
+    name = _EXPLAIN_LANG_NAMES.get(lang, "English")
+    payload = {k: (src.get(k) or "") for k in ("beginner", "student", "research")}
+    prompt = (
+        f"Translate these EEG report explanations into {name}. Keep the three levels in increasing depth "
+        "(beginner < student < research). Preserve numbers, units and channel names exactly. Add nothing. "
+        'Return ONLY JSON: {"beginner":"...","student":"...","research":"..."}.\n\n'
+        + json.dumps(payload, ensure_ascii=False)
+    )
+    body = {
+        "model": os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-v4-flash"),
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
+        "reasoning": {"enabled": False},
+    }
+    req = _u.Request(
+        "https://openrouter.ai/api/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY','')}", "Content-Type": "application/json"},
+    )
+    with _u.urlopen(req, timeout=90) as r:
+        d = json.loads(r.read().decode())
+    txt = (d["choices"][0]["message"]["content"] or "").strip()
+    txt = re.sub(r"^```(json)?|```$", "", txt, flags=re.M).strip()
+    out = json.loads(txt)
+    return {k: str(out.get(k, "")).strip() for k in ("beginner", "student", "research")}
+
+
+
+
+# ── 2026-11-25：按需翻译限流（防止刷 LLM 调用）──────────────
+_EXPLAIN_HITS: Dict[str, list] = {}
+_EXPLAIN_PER_MIN = 3
+_EXPLAIN_PER_DAY = 50
+
+
+def _explain_rate_ok(uid: str):
+    """返回 (是否允许, 提示语)。每用户 3 次/分钟、50 次/天。"""
+    import time as _t
+    now = _t.time()
+    hits = [h for h in _EXPLAIN_HITS.get(uid, []) if now - h < 86400]
+    if sum(1 for h in hits if now - h < 60) >= _EXPLAIN_PER_MIN:
+        _EXPLAIN_HITS[uid] = hits
+        return False, "翻译请求过于频繁，请 1 分钟后再试"
+    if len(hits) >= _EXPLAIN_PER_DAY:
+        _EXPLAIN_HITS[uid] = hits
+        return False, "今日翻译次数已达上限（50 次）"
+    hits.append(now)
+    _EXPLAIN_HITS[uid] = hits
+    return True, ""
+
+@app.post("/api/reports/explain")
+async def api_report_explain(body: Dict[str, Any], credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """按需返回指定语言的解释层；缺层时用 en 层翻译一次并写回数据库。"""
+    uid = _report_user_id(credentials)
+    rid = str(body.get("id") or "")
+    lang = normalize_language(str(body.get("lang") or "en"))
+    if not rid:
+        return {"success": False, "error": "Missing report id"}
+    _ok, _msg = _explain_rate_ok(str(uid))
+    if not _ok:
+        return {"success": False, "error": _msg, "rateLimited": True}
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT * FROM reports WHERE id=? AND user_id=?", (rid, uid)).fetchone()
+        if not row:
+            return {"success": False, "error": "Report not found"}
+        rep = _unpack_row(row)
+        an = rep.get("analysis") or {}
+        ex = an.get("explanations") or {}
+        if not isinstance(ex, dict) or "beginner" in ex:
+            return {"success": False, "error": "No explanations"}
+        src = ex.get("en") or ex.get("zh") or {}
+        if not src:
+            return {"success": False, "error": "No source layer"}
+        layer = ex.get(lang) or {}
+        src_beginner = (src.get("beginner") or "").strip()
+        # 已有且不是「英文伪装」→ 直接返回
+        if layer.get("beginner") and layer["beginner"].strip() != src_beginner:
+            return {"success": True, "layer": layer, "cached": True}
+        translated = _translate_explanations(src, lang)
+        if not translated.get("beginner"):
+            return {"success": False, "error": "Translation empty"}
+        ex[lang] = translated
+        an["explanations"] = ex
+        rep["analysis"] = an
+        _dz2, _sm2 = pack_report(rep)
+        conn.execute("UPDATE reports SET data='', data_z=?, summary=? WHERE id=?", (_dz2, _sm2, rid))
+        conn.commit()
+        _reports_list_cache_clear()
+        return {"success": True, "layer": translated, "cached": False}
+    except Exception as e:
+        return {"success": False, "error": str(e)[:200]}
+
+# ══════════════════════════════════════════════════════════════
+# 收藏（2026-11-27）：从 localStorage 迁到服务端，换设备/清缓存不再丢
+# ══════════════════════════════════════════════════════════════
+@app.get("/api/favorites")
+def api_list_favorites(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    uid = _report_user_id(credentials)
+    try:
+        conn = get_db()
+        rows = conn.execute(
+            "SELECT report_id FROM report_favorites WHERE user_id=? ORDER BY created_at DESC",
+            (uid,),
+        ).fetchall()
+        conn.close()
+        return {"success": True, "ids": [r["report_id"] for r in rows]}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+@app.post("/api/favorites/toggle")
+def api_toggle_favorite(body: Dict[str, Any], credentials: HTTPAuthorizationCredentials = Depends(security)):
+    uid = _report_user_id(credentials)
+    try:
+        rid = str(body.get("id") or "").strip()
+        if not rid:
+            return {"success": False, "error": "Missing report id"}
+        conn = get_db()
+        existed = conn.execute(
+            "SELECT 1 FROM report_favorites WHERE user_id=? AND report_id=?", (uid, rid)
+        ).fetchone()
+        if existed:
+            conn.execute("DELETE FROM report_favorites WHERE user_id=? AND report_id=?", (uid, rid))
+            favorited = False
+        else:
+            conn.execute(
+                "INSERT OR IGNORE INTO report_favorites (user_id, report_id) VALUES (?,?)", (uid, rid)
+            )
+            favorited = True
+        conn.commit()
+        rows = conn.execute(
+            "SELECT report_id FROM report_favorites WHERE user_id=? ORDER BY created_at DESC", (uid,)
+        ).fetchall()
+        conn.close()
+        return {"success": True, "favorited": favorited, "ids": [r["report_id"] for r in rows]}
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -2904,6 +3350,7 @@ async def api_get_report(body: Dict[str, Any], credentials: HTTPAuthorizationCre
 @app.post("/api/reports/delete")
 async def api_delete_report(body: Dict[str, Any], credentials: HTTPAuthorizationCredentials = Depends(security)):
     uid = _report_user_id(credentials)
+    _reports_list_cache_clear()
     try:
         rid = str(body.get("id") or "")
         if not rid:
@@ -2943,8 +3390,115 @@ except Exception as _sim_e:
 # =================================================================
 # 波形图像端点：返回纯 SVG，前端用 <img> 直接加载，绕过 React canvas
 # =================================================================
+
+def _wave_report_access_ok(request: Request, rid: str) -> bool:
+    """波形接口鉴权：guest 报告（游客本地分析，ID 不可枚举）放行；
+    其余报告必须带有效 Bearer 令牌，且报告属于该用户。
+    2026-12-01：此前 /api/waveform-data 与 /api/waveform-image 完全无鉴权，
+    任何知道报告 ID 的人都能下载原始 EEG 波形（健康数据）——补上归属校验。
+    """
+    if not rid:
+        return False
+    if rid.startswith("guest-"):
+        return True
+    auth = request.headers.get("authorization") or ""
+    # 2026-12-11：浏览器 <img> 无法携带 Authorization 头，允许 ?token= 传入（同 no-store，不落缓存）。
+    if not auth.lower().startswith("bearer "):
+        _qt = (request.query_params.get("token") or "").strip()
+        if _qt:
+            auth = f"Bearer {_qt}"
+    if not auth.lower().startswith("bearer "):
+        return False
+    token = auth.split(" ", 1)[1].strip()
+    try:
+        from auth import verify_token, get_db
+        payload = verify_token(token)
+        if not payload:
+            return False
+        uid = int(payload["sub"])
+        conn = get_db()
+        row = conn.execute("SELECT 1 FROM reports WHERE id=? AND user_id=?", (rid, uid)).fetchone()
+        conn.close()
+        return bool(row)
+    except Exception:
+        return False
+
+
+# =================================================================
+# 稠密波形兜底（2026-12-04）
+# 背景：DB 里部分报告的 waveform_preview 被压到每通道 ~530 点（整段 125s 仅 4 点/秒），
+#       而 times 仍是 5291 点 —— 两者长度不一致，前端按 times 索引切通道 ⇒
+#       第 1 页把整段 100 秒压进 10 秒显示（看着像慢漂移、每通道雷同），
+#       第 3 页起索引越界 ⇒ 空白。
+# 做法：① 同名 EDF 在 preset_cache/ 里有稠密版（5291 点）⇒ 直接替换；
+#       ② times 与通道点数不一致时按通道点数重建等长时间轴；
+#       ③ 切窗一律按点数比例，不再用 times 索引。
+# =================================================================
+_PRESET_WAVE_INDEX = None
+_PRESET_WAVE_CACHE: Dict[str, Any] = {}
+
+
+def _preset_wave_index() -> Dict[str, list]:
+    global _PRESET_WAVE_INDEX
+    if _PRESET_WAVE_INDEX is not None:
+        return _PRESET_WAVE_INDEX
+    idx: Dict[str, list] = {}
+    d = os.path.join(BASE_DIR, "preset_cache")
+    try:
+        for fn in os.listdir(d):
+            if not fn.endswith(".json"):
+                continue
+            path = os.path.join(d, fn)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    j = json.load(f)
+            except Exception:
+                continue
+            name = str(j.get("file_name") or "").strip()
+            wp = ((j.get("analysis") or j).get("waveform_preview") or {})
+            chs = wp.get("channels") or {}
+            if not name or not chs:
+                continue
+            pts = len(next(iter(chs.values()), []) or [])
+            if pts >= 2:
+                idx.setdefault(name, []).append((pts, path))
+    except Exception as e:
+        print("[WAVE] preset index failed:", e, flush=True)
+    _PRESET_WAVE_INDEX = idx
+    return idx
+
+
+def _preset_wave_for(file_name: str, min_pts: int):
+    """按文件名取 preset_cache 里点数最充足的 waveform_preview。"""
+    if not file_name:
+        return None
+    cands = _preset_wave_index().get(file_name) or []
+    best = None
+    for pts, path in cands:
+        if pts >= min_pts and (best is None or pts > best[0]):
+            best = (pts, path)
+    if not best:
+        return None
+    path = best[1]
+    hit = _PRESET_WAVE_CACHE.get(path)
+    if hit is not None:
+        return hit
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            j = json.load(f)
+        wp = ((j.get("analysis") or j).get("waveform_preview") or {})
+    except Exception:
+        return None
+    if not (wp.get("channels") and wp.get("times")):
+        return None
+    if len(_PRESET_WAVE_CACHE) >= 4:
+        _PRESET_WAVE_CACHE.clear()
+    _PRESET_WAVE_CACHE[path] = wp
+    return wp
+
+
 @app.get("/api/waveform-data")
-def waveform_data(rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
+def waveform_data(request: Request, rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
     """返回指定窗口的**原始波形数据**（JSON），供前端 buildWaveformSvg 自绘。
 
     2026-10-18：用户要求「报告里的图要和我发来的样例完全一样的渲染效果」。
@@ -2954,6 +3508,8 @@ def waveform_data(rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
     """
     if not rid:
         return {"success": False, "error": "Missing report ID"}
+    if not _wave_report_access_ok(request, rid):
+        return {"success": False, "error": "Report not found"}
     try:
         # 2026-10-19：游客报告不落库，前端 rid = "guest-<analysis_id>"（GuestResultView
         # 既有命名）⇒ 查进程内稠密缓存；miss 时返回失败，前端自动回退本地稀疏渲染。
@@ -2966,17 +3522,36 @@ def waveform_data(rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
         else:
             from auth import get_db
             conn = get_db()
-            row = conn.execute("SELECT data FROM reports WHERE id=?", (rid,)).fetchone()
+            row = conn.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
             conn.close()
             if not row:
                 return {"success": False, "error": "Report not found"}
-            d = json.loads(row[0])
+            d = _unpack_row(row)
         wp = (d.get("analysis") or {}).get("waveform_preview") or {}
         chs = wp.get("channels") or {}
         times = wp.get("times") or []
         names = list(chs.keys())
         if not names or len(times) < 2:
             return {"success": False, "error": "No waveform data"}
+
+        npts = len(chs[names[0]] or [])
+        dur0 = max(float(times[-1]) - float(times[0]), 1e-9)
+        # ① 数据过稀（如 63ch/125s 只剩 530 点 = 4 点/秒）⇒ 用同名文件在 preset_cache
+        #    里的稠密波形替换；找不到才按现有数据渲染。
+        if npts >= 2 and dur0 > 30 and (npts / dur0) < 30:
+            _pw = _preset_wave_for(str(d.get("fileName") or ""), int(dur0 * 30))
+            if _pw:
+                _pchs = _pw.get("channels") or {}
+                _pt = _pw.get("times") or []
+                if _pchs and len(_pt) >= 2:
+                    wp, chs, times = _pw, _pchs, _pt
+                    names = list(chs.keys())
+                    npts = len(chs[names[0]] or [])
+                    dur0 = max(float(times[-1]) - float(times[0]), 1e-9)
+        # ② times 与通道点数不等长 ⇒ 按通道点数重建等长时间轴（否则切片错位）
+        if npts >= 2 and len(times) != npts:
+            _dur = float(wp.get("duration_seconds") or 0) or dur0
+            times = [round(_dur * (i / float(npts - 1)), 6) for i in range(npts)]
 
         c0 = max(0, min(int(ch0 or 0), len(names) - 1))
         want_n = int(nch or 0) or len(names)
@@ -2987,18 +3562,25 @@ def waveform_data(rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
         if dur_all > 30 and page >= 0:
             total_pages = max(1, int(math.ceil(dur_all / 10.0)))
             page = max(0, min(int(page), total_pages - 1))
-            w0 = t0_all + page * 10.0
-            w1 = min(t0_all + dur_all, w0 + 10.0)
-            from bisect import bisect_left
-            i0 = bisect_left(times, w0)
-            i1 = min(len(times), bisect_left(times, w1) + 1)
+            # ③ 按点数比例切窗（times 已与通道等长；不再用 bisect 索引 times）
+            i0 = int(round(page * npts / float(total_pages)))
+            i1 = int(round((page + 1) * npts / float(total_pages)))
+            i0 = max(0, min(i0, npts - 1))
+            i1 = max(i0 + 1, min(i1, npts))
         else:
-            i0, i1 = 0, len(times)
+            i0, i1 = 0, npts
 
+        _tt = [float(t) for t in times[i0:i1]]
+        _cc = {c: [float(v) for v in chs[c][i0:i1]] for c in sel}
+        if len(_tt) >= 4 and _tt[0] == _tt[1]:
+            _tt = _tt[0::2]
+            for _c in list(_cc.keys()):
+                _v = _cc[_c]
+                _cc[_c] = [(a + b) / 2.0 for a, b in zip(_v[0::2], _v[1::2])]
         return {
             "success": True,
-            "times": [float(t) for t in times[i0:i1]],
-            "channels": {c: [float(v) for v in chs[c][i0:i1]] for c in sel},
+            "times": _tt,
+            "channels": _cc,
             "channelNames": sel,
             "totalChannels": len(names),
             "samplingRate": wp.get("sampling_rate"),
@@ -3073,11 +3655,11 @@ def _eeg_load_report(rid: str) -> Optional[Dict[str, Any]]:
         return hit
     from auth import get_db
     conn = get_db()
-    row = conn.execute("SELECT data FROM reports WHERE id=?", (rid,)).fetchone()
+    row = conn.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
     conn.close()
     if not row:
         return None
-    d = json.loads(row[0])
+    d = _unpack_row(row)
     wp = (d.get("analysis") or {}).get("waveform_preview") or {}
     chs = wp.get("channels") or {}
     times = wp.get("times") or []
@@ -3222,10 +3804,14 @@ def eeg_window(rid: str = "", case_id: str = "", start: float = 0.0, dur: float 
 
 
 @app.get("/api/waveform-image")
-def waveform_image(rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
+def waveform_image(request: Request, rid: str = "", page: int = 0, ch0: int = 0, nch: int = 0):
     """根据报告ID返回波形SVG图像
     page: 0-based 页号，每屏 10 秒
     ch0/nch: 通道起止（2026-10-18 新增，按通道分页看细节；nch=0 表示全部）"""
+    if not _wave_report_access_ok(request, rid):
+        from fastapi.responses import Response as _Resp
+        return _Resp(content="<svg width=400 height=100><text y=50 fill=red>Report not found</text></svg>",
+                     media_type="image/svg+xml", status_code=404)
     svg = gen_waveform_svg(rid, page=page, ch0=ch0, nch=nch)
     from fastapi.responses import Response
     return Response(content=svg, media_type="image/svg+xml",
@@ -3242,11 +3828,11 @@ def gen_waveform_svg(rid: str, page: int = -1, ch0: int = 0, nch: int = 0) -> st
     try:
         from auth import get_db
         conn = get_db()
-        row = conn.execute("SELECT data FROM reports WHERE id=?", (rid,)).fetchone()
+        row = conn.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
         conn.close()
         if not row:
             return f"<svg width=400 height=100><text y=50 fill=red>Report not found</text></svg>"
-        d = json.loads(row[0])
+        d = _unpack_row(row)
         analysis = d.get("analysis", {}) or {}
         wp = analysis.get("waveform_preview", {}) or {}
         chs = wp.get("channels", {}) or {}
@@ -3415,3 +4001,28 @@ def eeg_simulator_presets():
     if not EEG_SIMULATOR_AVAILABLE:
         return {"success": False, "error": f"EEG simulator module not available: {EEG_SIMULATOR_ERROR}"}
     return {"success": True, "presets": get_preset_states()}
+
+# 2026-11-27: warm reports list cache on startup (first call parses all report JSON, ~60s)
+def _warm_reports_list_bg():
+    try:
+        import requests as _rq, time as _t
+        _t.sleep(2)
+        _conn = get_db()
+        _uids = [r[0] for r in _conn.execute("SELECT DISTINCT user_id FROM reports WHERE user_id IS NOT NULL").fetchall()]
+        _conn.close()
+        for _u in _uids:
+            try:
+                _tk = create_access_token({"sub": str(_u), "username": "warmup"})
+                _rq.get("http://127.0.0.1:8000/api/reports/list", headers={"Authorization": "Bearer " + _tk}, timeout=180)
+                print("[WARM] reports cache warmed for uid", _u, flush=True)
+            except Exception as _e:
+                print("[WARM] uid", _u, "failed:", str(_e)[:80], flush=True)
+    except Exception as _e:
+        print("[WARM] skipped:", str(_e)[:80], flush=True)
+
+
+try:
+    import threading as _th
+    _th.Thread(target=_warm_reports_list_bg, daemon=True).start()
+except Exception:
+    pass

@@ -19,7 +19,6 @@ import { useLang } from "@/lib/language-context";
 import { formatDuration } from "@/lib/duration";
 import { useAuth } from "@/lib/auth-context";
 import { StoredReport, loadReports, fetchServerReport } from "@/lib/reports-storage";
-import { isPlaceholderSvg } from "@/lib/waveform-svg";
 
 /* ── Helpers ──────────────────────────────────────────────────── */
 
@@ -695,42 +694,7 @@ export default function ComparePage() {
                 );
               })()}
 
-              {/* ── Waveform Preview ─────────────────────────── */}
-              {(() => {
-                // 列表接口返回的是轻量摘要（无波形），即使 ensureFull 补全失败，
-                // 这里也始终展示"波形对比"区块（内部用服务器 SVG 兜底），避免区块空白。
-                if (!reportA && !reportB) return null;
-
-                return (
-                  <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-sm">
-                    <div className="mb-4 flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 dark:bg-cyan-950/30">
-                        <Waves className="h-5 w-5 text-cyan-600 dark:text-cyan-400" />
-                      </div>
-                      <h2 className="text-base font-bold">
-                        {t("comparisonWaveform")}
-                      </h2>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                      {reportA && (
-                        <MiniWaveform
-                          report={reportA}
-                          label={t("reportA")}
-                          color="#3b82f6"
-                        />
-                      )}
-                      {reportB && (
-                        <MiniWaveform
-                          report={reportB}
-                          label={t("reportB")}
-                          color="#8b5cf6"
-                        />
-                      )}
-                    </div>
-                  </section>
-                );
-              })()}
+              {/* 2026-12-11：按用户要求，报告对比页不再展示波形对比区块。 */}
             </motion.div>
           ) : (
             <motion.div
@@ -762,14 +726,27 @@ function MiniWaveform({
   color: string;
 }) {
   const { t } = useLang();
+  // 2026-12-11：原来只认 analysis.waveform_preview。补全逻辑（ensureFull）把数据
+  // 写进 report.eegData 时，这里判不出来 ⇒ 两条渲染路径都被跳过，波形区一片空白。
+  // 现在两者都认，并且真正没数据时给出占位提示，而不是留白。
   const wp = (report as any)?.analysis?.waveform_preview;
-  const eegData = wp || null;
+  const eegData = wp || (report as any)?.eegData || null;
   const hasChannels = !!(eegData?.channels && Object.keys(eegData.channels).length > 0);
   // 列表摘要是轻量数据（无波形）。本地无波形时回退到服务器 SVG 渲染
   // （与报告详情波形页 /api/waveform-image 同源，读 DB 全分辨率波形），保证对比页始终能看到波形。
-  const serverSvg = hasChannels
-    ? null
-    : `/api/waveform-image?rid=${encodeURIComponent(report.id)}&page=0&_t=${Date.now()}`;
+  // 2026-12-01：/api/waveform-image 已加归属校验，浏览器 <img> 不会带 Authorization，
+  // 改为 fetch + blob URL（带令牌），加载失败则不显示图片。
+  // 2026-12-11：改为 <img> 直连接口（令牌走 query）。之前 fetch+blob+state 的方案里，
+  // 请求被 effect 清理逻辑取消 / blob URL 被 revoke，导致接口 200 但图始终不出现。
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    setToken(typeof window !== "undefined" ? localStorage.getItem("neuroaccess-token") || "" : "");
+  }, []);
+
+  const imgSrc =
+    token === null || hasChannels
+      ? null
+      : `/api/waveform-image?rid=${encodeURIComponent(report.id)}&page=0&nch=6&token=${encodeURIComponent(token)}`;
 
   return (
     <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4">
@@ -780,14 +757,18 @@ function MiniWaveform({
       </div>
       {hasChannels ? (
         <CanvasWaveform eegData={eegData} color={color} />
-      ) : serverSvg && !isPlaceholderSvg(serverSvg) ? (
+      ) : imgSrc ? (
         <img
-          src={serverSvg}
+          src={imgSrc}
           alt={`EEG ${report.fileName}`}
           className="w-full rounded-lg"
-          style={{ height: 120, background: "var(--color-bg)", objectFit: "cover", objectPosition: "left center" }}
+          style={{ background: "var(--color-bg)" }}
         />
-      ) : null}
+      ) : (
+        <div className="flex h-[120px] items-center justify-center rounded-lg bg-[var(--color-surface)] text-[11px] text-[var(--color-text-secondary)]">
+          {t("waveformUnavailable")}
+        </div>
+      )}
       <div className="mt-2 text-[10px] text-[var(--color-text-secondary)]">
         {t("channelCount")}: {(report.analysis as any)?.channel_count || "-"}
       </div>

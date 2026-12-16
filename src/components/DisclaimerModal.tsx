@@ -17,13 +17,18 @@ export default function DisclaimerModal() {
     // 只有已登录用户才可能看到免责声明
     if (!user) return;
 
+    // 2026-11-27（用户明确要求）：免责声明/服务条款/隐私政策三项勾选
+    // **只在注册新账号后必须弹出**，不得对既有账号每次进入/换设备重复打扰。
+    // 新注册流程里 PostLoginModals 已强制勾选三项（terms_accepted=0 时弹出），
+    // 这里只在「刚刚注册成功」的那一次补一个全文提示，之后不再自动出现。
+    let justRegistered = false;
     try {
-      const accepted = localStorage.getItem("neuroaccess-disclaimer-accepted");
-      if (!accepted) {
-        setVisible(true);
-        hasOpenedRef.current = true;
-      }
+      justRegistered = sessionStorage.getItem("na-just-registered") === "1";
     } catch {
+      justRegistered = false;
+    }
+    if (justRegistered) {
+      try { sessionStorage.removeItem("na-just-registered"); } catch {}
       setVisible(true);
       hasOpenedRef.current = true;
     }

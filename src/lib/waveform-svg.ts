@@ -11,7 +11,17 @@ function esc(s: unknown): string {
 /** 渲染通道波形（waveform_preview），所有通道统一颜色。
  *  分页渲染（对齐 EDFbrowser/MNE 标准）：固定 10 秒/屏 + 固定时间尺度，page 指定第几页（0-based）。
  */
-export function buildWaveformSvg(analysis: any, page = 0): string {
+// 2026-12-05：加 light 配色（案例库用）。原来 SVG 自带 background:#1a1a2e 深紫底，
+// 跟站点主题无关，浅色主题下也是黑压压一块；白底深线的观感更接近临床 EDF 截图。
+export function buildWaveformSvg(
+  analysis: any,
+  page = 0,
+  light = false,
+  perChannel = light,
+): string {
+  const C = light
+    ? { bg: "#ffffff", line: "#1d4ed8", chName: "#334155", grid: "#cbd5e1", axisBg: "#f1f5f9", tick: "#64748b" }
+    : { bg: "#1a1a2e", line: "#38bdf8", chName: "#aab",     grid: "#333",     axisBg: "#14142e", tick: "#9aa" };
   const wp = analysis?.waveform_preview;
   const chs0 = wp?.channels || {};
   // 清理 EDF 填充的尾随空白/点（Fc5. → Fc5），并与后端一致重建通道 dict
@@ -51,15 +61,23 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
   // 裁剪当前窗口的数据：有 times 轴按时间索引；无 times（本地精简存储，channels 已降采样、
   // 点数与采样率不匹配）按"总点数 / 总页数"均分，避免按秒×采样率算出超界的空窗口
   let iStart: number, iEnd: number;
-  if (timesAll.length > 1) {
+  // 2026-12-04：channels 点数必须与 times 长度一致才能按时间索引切窗。
+  // 部分历史报告每通道只剩 ~530 点、times 仍 5291 点 ⇒ 按 times 索引会整段错位
+  //（第 1 页把 100 秒压进 10 秒，第 3 页起越界空白）。这里按点数比例切。
+  const lengthMismatch = timesAll.length > 1 && timesAll.length !== rawNpts;
+  if (timesAll.length > 1 && !lengthMismatch) {
     iStart = _findIdx(timesAll, tStart);
     iEnd = Math.min(rawNpts, _findIdx(timesAll, tEnd) + 1);
   } else {
-    const pageSamples = Math.max(1, Math.ceil(rawNpts / totalPages));
-    iStart = Math.min(rawNpts, curPage * pageSamples);
-    iEnd = Math.min(rawNpts, iStart + pageSamples);
+    iStart = Math.min(rawNpts, Math.round((curPage * rawNpts) / totalPages));
+    iEnd = Math.min(rawNpts, Math.round(((curPage + 1) * rawNpts) / totalPages));
+    if (iEnd <= iStart) iEnd = Math.min(rawNpts, iStart + 1);
   }
-  const winTimes = timesAll.slice(iStart, Math.max(iStart + 1, iEnd));
+  // 比例切窗时重建等长时间轴（跨度 = 当前页在本通道数据里占的时间段）
+  const winTimes = lengthMismatch
+    ? Array.from({ length: Math.max(1, iEnd - iStart) }, (_, k) =>
+        t0Total + ((iStart + k) / Math.max(1, rawNpts - 1)) * durTotal)
+    : timesAll.slice(iStart, Math.max(iStart + 1, iEnd));
   const winChs: Record<string, number[]> = {};
   for (const nm of chNames) winChs[nm] = chs[nm].slice(iStart, Math.max(iStart + 1, iEnd));
 
@@ -90,10 +108,12 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
   const LW = 65;
   const t0 = winTimes.length > 1 ? winTimes[0] : tStart;
   const dur = winTimes.length > 1 ? Math.max(winTimes[winTimes.length - 1] - t0, 1e-9) : winDur;
-  // 统一绘图宽度：所有时长文件波形一致铺满显示区域。
-  // 以前 PLOT_W = min(1400, pageSeconds*100) 会让 8 秒文件只有 800px 宽，
-  // 波形偏窄、占不满区域；统一固定宽度后，短文件波形自动横向拉伸铺满。
-  const PLOT_W = 1300;
+  // 2026-12-05：画布宽度 1380 → 1060。
+  // 报告卡片实际显示宽度只有 ~790px，1380px 的 SVG 被缩到 57%，
+  // 通道标签（11px）实际只有 ~6px、线宽 1px 变 0.57px —— 用户对比 EEG 模拟器
+  //（画布接近 1:1）后判定「模拟器的波形图好好的，文件的就不行」。
+  // 缩到 1060 后缩放比约 0.75~1.0，字和线基本按设计像素呈现。
+  const PLOT_W = 980;
   const W = LW + PLOT_W + 15;
   // laneH 只决定相邻通道"基线的行距"，不再限制波形自身的上下幅度。
   // 2026-10-18：通道多时适度压缩行距 —— 63 通道 × 34px ≈ 2200px，滚动太长；
@@ -102,7 +122,7 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
   const svg: string[] = [];
 
   // 朴素直接渲染：每个横向像素列取列内偏离最大的样本（仅性能降采样，忠实反映数据）
-  const LINE_COLOR = "#38bdf8";
+  const LINE_COLOR = C.line;
   const renderValsFor = (nm: string): number[] => winChs[nm] as number[];
   const nvRef = renderValsFor(chNames[0]).length;
   if (nvRef < 2) return "";
@@ -161,14 +181,18 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
   const chRef: number[] = drawn.map(dd => {
     const abs = dd.ys.map(v => Math.abs(v)).sort((a, b) => a - b);
     const p95 = abs[Math.min(Math.round(abs.length * 0.95), abs.length - 1)] || 0;
-    return Math.max(p95, CH_FLOOR) || GLOBAL_REF;
+    // 2026-12-09：案例库（light）改**逐通道定标 + 全局下限**。
+    // 案例 c1 是双极导联，通道间振幅差异极大：只要有一条振幅特别大，
+    // 全局定标就把其余通道压成近乎直线（用户对比报告页后判「假」）。
+    // 下限取 GLOBAL_REF×0.35：安静通道放大到约 1/3 行距，不会被拉成满幅假信号。
+    return perChannel ? Math.max(p95, GLOBAL_REF * 0.35) : GLOBAL_REF;
   });
   const chScale: number[] = chRef.map(ref => (laneH * 0.34) / ref);
 
   // 画布上下留白：软限幅渐近线为行距 62%（见下方 tanh 注释），PAD 盖住它即可
   const PAD = Math.max(Math.round(laneH * 0.9), Math.ceil(laneH * 0.62 - laneH / 2) + 6);
   const H = laneH * nch + PAD * 2 + 30;
-  svg.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" style="background:#1a1a2e;font-family:monospace">`);
+  svg.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" style="background:${C.bg};font-family:monospace">`);
   // 渲染策略（2026-10-04 定案）：
   //   ① 早先每通道套一个 laneH 高的 clipPath —— 折线一旦有连续几点整体落在框外，
   //      那一段连线就整段不可见 ⇒ 波形"断口"（尖峰越宽断口越长）。
@@ -179,10 +203,10 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
     const ch = chNames[i];
     const y = PAD + i * laneH + laneH / 2;
     svg.push(
-      `<line x1="${LW}" y1="${y}" x2="${W}" y2="${y}" stroke="#333" stroke-width="0.5" stroke-dasharray="3 3"/>`
+      `<line x1="${LW}" y1="${y}" x2="${W}" y2="${y}" stroke="${C.grid}" stroke-width="0.5" stroke-dasharray="3 3"/>`
     );
     svg.push(
-      `<text x="${LW - 4}" y="${y + 3}" fill="#aab" font-size="${Math.min(11, Math.max(8, Math.round(200 / nch)))}" text-anchor="end">${esc(ch)}</text>`
+      `<text x="${LW - 4}" y="${y + 3}" fill="${C.chName}" font-size="${Math.min(13, Math.max(10, Math.round(230 / nch)))}" text-anchor="end">${esc(ch)}</text>`
     );
     const { xs, ys } = drawn[i];
     if (xs.length < 2) continue;
@@ -197,11 +221,11 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
       for (let j = 1; j < xs.length; j++) {
         d += ` L${xs[j].toFixed(1)},${(y - clip(ys[j])).toFixed(2)}`;
       }
-    svg.push(`<path d="${d}" stroke="${LINE_COLOR}" stroke-width="1.0" fill="none" opacity="0.9"/>`);
+    svg.push(`<path d="${d}" stroke="${LINE_COLOR}" stroke-width="1.25" fill="none" opacity="0.92"/>`);
   }
 
   // 底部时间条背景
-  svg.push(`<rect x="0" y="${H - 22}" width="${W}" height="22" fill="#14142e"/>`);
+  svg.push(`<rect x="0" y="${H - 22}" width="${W}" height="22" fill="${C.axisBg}"/>`);
   // 时间刻度：每 2 秒一个，带浅色垂直参考线，窗口绝对时间
   const tickStep = 2;
   let k = 0;
@@ -210,7 +234,7 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
     if (t > tEnd + 1e-9) break;
     const x = LW + (k * tickStep / winDur) * PLOT_W;
     if (k > 0) svg.push(`<line x1="${x.toFixed(1)}" y1="0" x2="${x.toFixed(1)}" y2="${H - 22}" stroke="#2a2a4e" stroke-width="0.5" stroke-dasharray="1 4" opacity="0.6"/>`);
-    svg.push(`<text x="${x.toFixed(1)}" y="${H - 7}" fill="#9aa" font-size="11" text-anchor="middle">${(t - t0Total).toFixed(0)}s</text>`);
+    svg.push(`<text x="${x.toFixed(1)}" y="${H - 7}" fill="${C.tick}" font-size="11" text-anchor="middle">${(t - t0Total).toFixed(0)}s</text>`);
     k++;
   }
   // 2026-10-18：末尾补刻度。窗口终点通常不是 tickStep 的整数倍
@@ -220,7 +244,7 @@ export function buildWaveformSvg(analysis: any, page = 0): string {
     const lastTickT = tStart + (k - 1) * tickStep;
     if (k > 0 && tEnd - lastTickT > tickStep * 0.35) {
       const xEnd = LW + PLOT_W;
-      svg.push(`<text x="${xEnd}" y="${H - 7}" fill="#9aa" font-size="11" text-anchor="end">${(tEnd - t0Total).toFixed(0)}s</text>`);
+      svg.push(`<text x="${xEnd}" y="${H - 7}" fill="${C.tick}" font-size="11" text-anchor="end">${(tEnd - t0Total).toFixed(0)}s</text>`);
     }
   }
   svg.push("</svg>");

@@ -20,11 +20,12 @@ const publicPaths = [
   "/opengraph-image.png", "/twitter-image.png",
   "/robots.txt", "/sitemap.xml",
   "/downloads/",
+  "/brain/",
 ];
 
 // 2026-10-27：首页不再无条件公开（未登录会被拦回登录页）；
 // 只有「已选择游客身份」（见下方 guest cookie）才放行。
-const publicExact: string[] = [];
+const publicExact: string[] = ["/llms.txt"];
 
 // 游客身份 cookie（由登录页「以游客身份浏览」按钮写入，会话级，关浏览器即失效）
 const GUEST_COOKIE = "na-guest-entry";
@@ -84,6 +85,9 @@ async function isValidToken(token: string): Promise<boolean> {
   }
 }
 
+// 2026-11-26：搜索引擎 / AI 爬虫直接按游客放行，否则它们只能抓到登录页
+const CRAWLER_RE = /bot|crawler|spider|gptbot|chatgpt|claude|anthropic|perplexity|bytespider|googlebot|bingbot|yandex|baidu|semrush|ahrefs|applebot|amazonbot|ccbot/i;
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get("neuroaccess-token")?.value;
@@ -96,6 +100,8 @@ export async function middleware(request: NextRequest) {
   // 游客身份：cookie 存在且当前路径在游客可用范围内 ⇒ 放行（人机验证/三协议由前端把关）
   const guestEntry = request.cookies.get(GUEST_COOKIE)?.value === "1";
   const guestPathOk = guestEntry && guestAllowed.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  // 爬虫：UA 命中即视为游客，避免被强制跳登录页（内容页对游客本就只读可看）
+  const isCrawler = CRAWLER_RE.test(request.headers.get("user-agent") || "");
 
   // 已登录（token 有效）访问登录/注册页 → 重定向首页
   if (tokenValid && (pathname === "/login" || pathname === "/register")) {
@@ -105,15 +111,28 @@ export async function middleware(request: NextRequest) {
   }
 
   // 公开路径 / 已验证游客身份可浏览的页面 → 直接放行
-  if (isPublic || guestPathOk) {
+  if (isPublic || guestPathOk || isCrawler) {
     const res = NextResponse.next();
     // 页面文档禁止强缓存，始终重新校验，部署新版本后刷新即可生效
     res.headers.set("Cache-Control", "no-cache");
+    // 爬虫进站时补一个游客标记，避免前端 PostLoginModals 再把它踢回登录页
+    if (isCrawler && !guestPathOk) {
+      res.cookies.set("na-guest-entry", "1", { path: "/", maxAge: 3600, sameSite: "lax" });
+    }
     return res;
   }
 
-  // token 不存在或无效 → 强制跳登录页
+  // token 不存在或无效 → 内容页自动按游客放行（2026-11-26 用户要求：进站默认游客）
   if (!tokenValid) {
+    const autoGuest = guestAllowed.some((p) => pathname === p || pathname.startsWith(p + "/"));
+    if (autoGuest) {
+      const gres = NextResponse.next();
+      // 2026-12-16（用户要求）：**首次进入网站**不再自动算作「游客登录」——
+      // 不再写 na-guest-entry cookie，前端因此不会弹人机验证 + 三协议勾选。
+      // 只有用户主动点「以游客身份浏览」（LoginForm 写入该 cookie）才算游客登录。
+      gres.headers.set("Cache-Control", "no-cache");
+      return gres;
+    }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     // 附上原始目标，登录后可回跳

@@ -52,12 +52,11 @@ def normalize_language(language: Optional[str]) -> str:
     if not language:
         return "zh"
     lang = language.lower().split("-")[0].split("_")[0]
-    # 2026-11-09（用户要求）：网站仅保留 中文/英文/德语/日语；
-    # 旧的 es/fr/ko 偏好回落到英文（这三种语言的读者本身更可能读英文）。
-    SUPPORTED = {"zh", "en", "de", "ja"}
+    # 2026-11-21：西语已上线，纳入支持语言；余下 fr/ko 仍回落英文。
+    SUPPORTED = {"zh", "en", "es", "de", "ja"}
     if lang in SUPPORTED:
         return lang
-    if lang in {"es", "fr", "ko"}:
+    if lang in {"fr", "ko"}:
         return "en"
     return "zh"
 

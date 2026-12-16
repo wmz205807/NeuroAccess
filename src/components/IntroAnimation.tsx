@@ -65,7 +65,25 @@ function generateEeg(seed: number, len: number): number[] {
 }
 
 export default function IntroAnimation({ onComplete }: { onComplete: () => void }) {
+  // 2026-12-05：只做配色适配 —— 浅色主题下开场不要深底（刺眼）。
+  // 动画时长、层级、结构一律不动。
+  const [isDark] = useState(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      const th = localStorage.getItem("theme");
+      if (th === "light") return false;
+      if (th === "dark") return true;
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    } catch {
+      return true;
+    }
+  });
+  const C = isDark
+    ? { bg: "#0a0e1a", logoBg: "#0f172a", title: "#e5e7eb", sub: "#6b7280", ready: "#94a3b8", g1: "#06b6d4", g2: "#3b82f6", g3: "#8b5cf6" }
+    : { bg: "#f4f7fc", logoBg: "#ffffff", title: "#0a1322", sub: "#5b6b82", ready: "#64748b", g1: "#0891b2", g2: "#2563eb", g3: "#7c3aed" };
   const [phase, setPhase] = useState(0);
+  // 2026-12-05：结束前 300ms 淡出，与首页交叉（首页一直在遮罩下渲染，淡出时自然浮现）
+  const [leaving, setLeaving] = useState(false);
   const { t } = useLang();
   const pathRef = useRef<SVGPathElement>(null);
   const animating = useRef(false);
@@ -86,8 +104,9 @@ export default function IntroAnimation({ onComplete }: { onComplete: () => void 
     const t1 = setTimeout(() => setPhase(1), 300);
     const t2 = setTimeout(() => setPhase(2), 700);
     const t3 = setTimeout(() => setPhase(3), 1200);
-    const t4 = setTimeout(() => onComplete(), 2000);
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); clearTimeout(t4); };
+    const t4 = setTimeout(() => setLeaving(true), 2000);
+    const t5 = setTimeout(() => onComplete(), 2320);
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); clearTimeout(t4); clearTimeout(t5); };
   }, [onComplete]);
 
   useEffect(() => {
@@ -115,28 +134,29 @@ export default function IntroAnimation({ onComplete }: { onComplete: () => void 
   }, [phase]);
 
   return (
-    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center pointer-events-none" style={{ background: "#0a0e1a" }}>
+    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center pointer-events-none" style={{ background: C.bg, opacity: leaving ? 0 : 1, transition: "opacity 300ms cubic-bezier(.22,.8,.22,1)" }}>
       <div
-        className="w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center bg-[#0f172a]"
-        style={{ opacity: phase >= 1 ? 1 : 0, transform: phase >= 1 ? "scale(1)" : "scale(0.85) translateY(8px)", transition: "all 0.7s cubic-bezier(0.16,1,0.3,1)" }}
+        className="w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center"
+        
+        style={{ background: C.logoBg, opacity: phase >= 1 ? 1 : 0, transform: phase >= 1 ? "scale(1)" : "scale(0.85) translateY(8px)", transition: "all 0.7s cubic-bezier(0.16,1,0.3,1)" }}
       >
-        <img src="/neuroaccess-logo.png" alt="NeuroAccess" className="w-full h-full object-cover" />
+        <img src="/neuroaccess-logo.png?v=5" alt="NeuroAccess" className="w-full h-full object-cover" />
       </div>
 
-      <h1 className="mt-5 text-2xl font-bold tracking-tight text-[#e5e7eb]"
-        style={{ opacity: phase >= 1 ? 1 : 0, transform: phase >= 1 ? "translateY(0)" : "translateY(8px)", transition: "all 0.5s 0.1s cubic-bezier(0.16,1,0.3,1)" }}>NeuroAccess</h1>
+      <h1 className="mt-5 text-2xl font-bold tracking-tight"
+        style={{ color: C.title, opacity: phase >= 1 ? 1 : 0, transform: phase >= 1 ? "translateY(0)" : "translateY(8px)", transition: "all 0.5s 0.1s cubic-bezier(0.16,1,0.3,1)" }}>NeuroAccess</h1>
 
-      <p className="mt-1 text-xs tracking-[0.2em] uppercase text-[#6b7280]"
-        style={{ opacity: phase >= 2 ? 1 : 0, transition: "opacity 0.5s 0.2s ease-out" }}>{t("eegAnalysisPlatformSubtitle")}</p>
+      <p className="mt-1 text-xs tracking-[0.2em] uppercase"
+        style={{ color: C.sub, opacity: phase >= 2 ? 1 : 0, transition: "opacity 0.5s 0.2s ease-out" }}>{t("eegAnalysisPlatformSubtitle")}</p>
 
       <div className="mt-10 w-full max-w-lg px-6"
         style={{ opacity: phase >= 1 ? 1 : 0, transition: "opacity 0.3s ease-out" }}>
         <svg viewBox="0 0 560 60" className="w-full" style={{ display: "block" }}>
           <defs>
             <linearGradient id="eeg-grad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#06b6d4"/>
-              <stop offset="60%" stopColor="#3b82f6"/>
-              <stop offset="100%" stopColor="#8b5cf6"/>
+              <stop offset="0%" stopColor={C.g1}/>
+              <stop offset="60%" stopColor={C.g2}/>
+              <stop offset="100%" stopColor={C.g3}/>
             </linearGradient>
           </defs>
           <path
@@ -154,7 +174,7 @@ export default function IntroAnimation({ onComplete }: { onComplete: () => void 
       <div className="mt-4 flex items-center gap-2"
         style={{ opacity: phase >= 3 ? 1 : 0, transition: "opacity 0.4s 0.3s ease-out" }}>
         <span className="h-2 w-2 rounded-full bg-emerald-400" />
-        <span className="text-sm text-slate-400">{t("ready")}</span>
+        <span className="text-sm" style={{ color: C.ready }}>{t("ready")}</span>
       </div>
     </div>
   );

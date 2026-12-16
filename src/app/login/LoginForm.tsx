@@ -216,21 +216,21 @@ export default function LoginForm({ lang }: LoginFormProps) {
 
   return (
     <motion.div
-      className="min-h-full lg:min-h-[calc(100dvh-9rem)] flex items-center justify-center bg-[var(--color-bg)] relative z-10 pb-16"
+      className="h-full overflow-y-auto overscroll-contain flex flex-col lg:min-h-[calc(100dvh-9rem)] bg-[var(--color-bg)] relative z-10 pb-16"
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.22, 0.8, 0.22, 1] }}
     >
-      <div className="absolute top-4 right-4 z-20">
+      <div className="absolute top-4 right-4 z-20 hidden sm:block">
         <AuthSettingsBar />
       </div>
 
       {/* 2026-11-05（用户要求）：桌面端改双栏 —— 左品牌/介绍，右登录表单；移动端仍是单列。 */}
-      <div className="w-full max-w-6xl mx-auto px-4 py-10 sm:px-6 lg:px-10 lg:py-14 flex items-center justify-center gap-10 lg:gap-16">
+      <div className="w-full max-w-6xl mx-auto my-auto px-4 py-10 sm:px-6 lg:px-10 lg:py-14 flex items-center justify-center gap-10 lg:gap-16">
 
         {/* 左栏：桌面端专用品牌区 */}
         <aside className="hidden lg:flex flex-1 flex-col justify-center max-w-md">
-          <img src="/neuroaccess-logo.png" alt="NeuroAccess" width={72} height={72} className="w-[72px] h-[72px] rounded-2xl object-cover mb-6" />
+          <img src="/neuroaccess-logo.png?v=5" alt="NeuroAccess" width={72} height={72} className="w-[72px] h-[72px] rounded-2xl object-cover mb-6" />
           <h1 className="text-4xl font-bold tracking-tight text-[var(--color-text)]">NeuroAccess</h1>
           <p className="mt-5 text-sm leading-7 text-[var(--color-text-secondary)]">{tf("siteIntro", "")}</p>
           <p className="mt-4 inline-flex w-fit items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--color-primary)]">
@@ -266,7 +266,7 @@ export default function LoginForm({ lang }: LoginFormProps) {
         </div>
 
         <div className="text-center mb-8">
-          <img src="/neuroaccess-logo.png" alt="NeuroAccess" width={48} height={48} className="w-12 h-12 rounded-xl mx-auto mb-3 object-cover lg:hidden" />
+          <img src="/neuroaccess-logo.png?v=5" alt="NeuroAccess" width={48} height={48} className="w-12 h-12 rounded-xl mx-auto mb-3 object-cover lg:hidden" />
           <h1 className="text-2xl font-bold text-[var(--color-text)] lg:hidden">NeuroAccess</h1>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">{tf("login", "Log in")}</p>
         </div>
@@ -336,8 +336,8 @@ export default function LoginForm({ lang }: LoginFormProps) {
             />
             <div>
               <label className="block text-xs text-[var(--color-text-secondary)] mb-1.5">{tf("verificationCode", "Verification Code")}</label>
-              <div className="flex gap-2 items-center">
-                <div className="flex-1">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="flex-1 min-w-0">
                   <CodeInput
                     value={code}
                     onChange={setCode}
@@ -345,7 +345,7 @@ export default function LoginForm({ lang }: LoginFormProps) {
                   />
                 </div>
                 <button type="button" onClick={handleSendCode} disabled={codeCountdown > 0 || codeSending}
-                  className="shrink-0 px-3 py-2.5 rounded-xl bg-[var(--color-primary)]/10 text-[var(--color-primary)] text-xs font-medium hover:bg-[var(--color-primary)]/20 disabled:opacity-40 transition-colors whitespace-nowrap">
+                  className="min-h-[40px] w-full shrink-0 rounded-xl bg-[var(--color-primary)]/10 px-3 py-2.5 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/20 disabled:opacity-40 whitespace-nowrap sm:w-auto">
                   {codeCountdown > 0 ? `${codeCountdown}s` : tf("getCode", "Get Code")}
                 </button>
               </div>

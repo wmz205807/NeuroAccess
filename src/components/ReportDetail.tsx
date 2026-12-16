@@ -296,7 +296,7 @@ export default function ReportDetail({ report }: { report: StoredReport }) {
           </div>
           <h2 className="text-base font-bold text-[var(--color-text)]">{t("aiExplanation")}</h2>
         </div>
-        <AIExplanation data={analysis as any} />
+        <AIExplanation data={analysis as any} reportId={report.id} />
         {/* Research 级原始数据增强（展示层，不伪造字段） */}
         <ReportDataExplorer analysis={analysis} />
       </section>

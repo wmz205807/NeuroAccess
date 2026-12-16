@@ -22,11 +22,11 @@ export default function PublicPreviewFooter({ lang: serverLang }: PublicPreviewF
   // 2026-10-16 移动端适配：这些链接原来只有十几像素高，手指很容易点错。
   // 现在小屏给出 44px 的触控高度（桌面端 sm: 以上保持原来的紧凑排版）。
   const linkCls =
-    "label-mono inline-flex min-h-[44px] items-center text-[var(--color-text-secondary)] hover:text-[var(--color-accent)] transition-colors lg:min-h-0";
+    "label-mono inline-flex min-h-[44px] items-center justify-center text-[11px] tracking-[.04em] text-[var(--color-text-secondary)] sm:justify-start hover:text-[var(--color-accent)] transition-colors lg:min-h-0 lg:text-[10px] lg:tracking-[.12em]";
 
   return (
     <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-3 text-center">
-      <div className="flex items-center justify-center gap-3 flex-wrap">
+      <div className="grid grid-cols-2 gap-x-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-x-3">
         <a href="/disclaimer" className={linkCls}>
           {tf("disclaimerTitle", "Disclaimer")}
         </a>

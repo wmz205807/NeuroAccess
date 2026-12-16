@@ -168,9 +168,10 @@ export default function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                 <h3 className="text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
                   {t("language")}
                 </h3>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5">
                   <LangBtn code="en" label="English" active={lang === "en"} onClick={() => setLang("en")} />
                   <LangBtn code="zh" label="中文" active={lang === "zh"} onClick={() => setLang("zh")} />
+                  <LangBtn code="es" label="Español" active={lang === "es"} onClick={() => setLang("es")} />
                   <LangBtn code="de" label="Deutsch" active={lang === "de"} onClick={() => setLang("de")} />
                   <LangBtn code="ja" label="日本語" active={lang === "ja"} onClick={() => setLang("ja")} />
                 </div>
@@ -271,7 +272,7 @@ export default function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                     <span className="text-sm text-[var(--color-text-secondary)]">
                       {t("version")}
                     </span>
-                    <span className="text-sm font-mono text-[var(--color-text)]">v2.5</span>
+                    <span className="text-sm font-mono text-[var(--color-text)]">v3.0</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-[var(--color-text-secondary)]">

@@ -459,7 +459,7 @@ export default function AccountPage() {
       <header className="h-14 border-b border-[var(--color-border)] bg-[var(--color-surface)] flex items-center px-4">
         <button
           onClick={() => router.push("/")}
-          className="flex items-center gap-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors"
+          className="-my-2 flex min-h-[40px] items-center gap-2 py-2 text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text)]"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="text-sm">{t(lang, "back")}</span>
@@ -602,7 +602,7 @@ export default function AccountPage() {
           </div>
           <div className="p-5 space-y-4">
             {/* 验证码 */}
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div className="flex-1">
                   <CodeInput
                     value={pwCode}
@@ -614,7 +614,7 @@ export default function AccountPage() {
                 <button
                   onClick={sendPwCode}
                   disabled={pwLoading || pwCountdown > 0}
-                  className="self-stretch rounded-xl border border-[var(--color-border)] px-4 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40 whitespace-nowrap"
+                  className="min-h-[40px] rounded-xl border border-[var(--color-border)] px-4 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40 whitespace-nowrap sm:self-stretch sm:py-0"
                 >
                   {pwCountdown > 0 ? `${pwCountdown}s` : (t(lang, "sendCode"))}
                 </button>
@@ -684,10 +684,10 @@ export default function AccountPage() {
               <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 p-4 space-y-3">
                 <p className="text-xs font-medium text-[var(--color-text)]">{t(lang, "verifyCurrentEmail")}</p>
                 <button onClick={handleSendOldEmailCode} disabled={oldEmailLoading || oldEmailCountdown > 0}
-                  className="rounded-xl border border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40">
+                  className="min-h-[40px] rounded-xl border border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40">
                   {oldEmailCountdown > 0 ? `${oldEmailCountdown}s` : (t(lang, "sendCodeToCurrentEmail"))}
                 </button>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <div className="flex-1">
                     <CodeInput
                       value={oldEmailCode}
@@ -697,7 +697,7 @@ export default function AccountPage() {
                     />
                   </div>
                   <button onClick={handleVerifyOldEmail} disabled={oldEmailLoading || !oldEmailCode}
-                    className="self-stretch rounded-xl bg-[var(--color-primary)] px-4 text-xs font-semibold text-[var(--color-bg)] hover:opacity-90 disabled:opacity-40">
+                    className="min-h-[40px] rounded-xl bg-[var(--color-primary)] px-4 text-xs font-semibold text-[var(--color-bg)] hover:opacity-90 disabled:opacity-40">
                     {oldEmailLoading ? "..." : t(lang, "verify")}
                   </button>
                 </div>
@@ -724,7 +724,7 @@ export default function AccountPage() {
                       className="flex-1"
                     />
                     <button onClick={sendEmailCode} disabled={emailLoading || emailCountdown > 0}
-                      className="self-stretch rounded-xl border border-[var(--color-border)] px-4 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40 whitespace-nowrap">
+                      className="min-h-[40px] rounded-xl border border-[var(--color-border)] px-4 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-border)] transition-colors disabled:opacity-40 whitespace-nowrap sm:self-stretch sm:py-0">
                       {emailCountdown > 0 ? `${emailCountdown}s` : (t(lang, "sendCode"))}
                     </button>
                   </div>

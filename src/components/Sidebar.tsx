@@ -64,7 +64,7 @@ export default function Sidebar() {
       {/* Logo */}
       <div className="h-14 flex items-center px-4 border-b border-[var(--color-border)]">
         <div className="flex items-center gap-2.5">
-          <img src="/neuroaccess-logo-small.png" alt="NeuroAccess" width={32} height={32} className="w-8 h-8 rounded-lg object-contain bg-[var(--color-surface-2)] border border-[var(--color-border)]" />
+          <img src="/neuroaccess-logo-small.png?v=5" alt="NeuroAccess" width={32} height={32} className="w-8 h-8 rounded-lg object-contain bg-[var(--color-surface-2)] border border-[var(--color-border)]" />
           {!collapsed && (
             <span className="font-bold tracking-tight text-[var(--color-text)]">NeuroAccess</span>
           )}
@@ -115,6 +115,8 @@ export default function Sidebar() {
 
         <button
           onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
+          title={collapsed ? "展开侧边栏" : "收起侧边栏"}
           className="w-full flex items-center justify-center p-2 rounded-xl hover:bg-[var(--color-hover-bg)] transition-colors"
         >
           {collapsed ? (
